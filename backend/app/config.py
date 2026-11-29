@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Leave empty to use the provider's default models (see app/providers/__init__.py).
     interviewer_model: str | None = None
     report_model: str | None = None
+    # Small fast model that records the interview state after each of Ren's replies.
+    tracker_model: str = "claude-haiku-5-5"
 
     database_url: str = f"sqlite:///{BASE_DIR / 'mock_ai.db'}"
     problems_dir: Path = BASE_DIR / "problems"
@@ -27,8 +29,21 @@ class Settings(BaseSettings):
     # INFO logs every turn; DEBUG also logs full prompts and raw replies.
     log_level: str = "INFO"
 
-    # Ren's voice (Kokoro, runs locally). Set TTS_ENABLED=false to use the browser voice.
+    # Speech-to-text for the live call. AssemblyAI won our comparison (prototype/voice).
+    stt_provider: Literal["assemblyai", "deepgram"] = "assemblyai"
+    assemblyai_api_key: str | None = None
+    deepgram_api_key: str | None = None
+    # After a pause, Ren first judges whether the candidate actually finished
+    # (mid-sentence or "let me think" means she keeps listening).
+    filter_incomplete_turns: bool = True
+    # Seconds of silence (no speech, no typing) before Ren checks in. Each further
+    # check-in in the same silence waits twice as long (up to 5 minutes).
+    silence_check_seconds: float = 60.0
+
+    # Ren's voice (Kokoro, runs locally, downloaded on first start).
     tts_enabled: bool = True
+    # "int8" is about twice as fast on a CPU (Ren starts talking sooner); "standard" is the full model.
+    tts_model: Literal["int8", "standard"] = "int8"
     tts_voice: str = "af_heart"  # others: af_sarah, af_bella, bf_emma, hf_alpha (Indian English) ...
     tts_speed: float = 1.0
     tts_lang: str | None = None  # default: from the voice name (en-us, or en-gb for b* voices)

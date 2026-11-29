@@ -13,11 +13,13 @@ Works on macOS and Windows (and Linux).
 | **Git** | Comes with Xcode tools (`xcode-select --install`) | https://git-scm.com/download/win |
 | **uv** (installs Python 3.12 for you) | `brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh \| sh` | In PowerShell: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
 | **Node.js 20+** | `brew install node`, or https://nodejs.org | https://nodejs.org (LTS installer) |
-| **Google Chrome** | Needed for speech recognition | Needed for speech recognition |
+| **A recent browser** | Chrome, Edge, Safari or Firefox | Chrome, Edge or Firefox |
 
-You also need an API key for one AI provider:
-- **Anthropic** (Claude, recommended): https://console.anthropic.com/settings/keys
-- **Groq** (cheap and fast, fine for a quick try): https://console.groq.com/keys
+You also need two API keys:
+- **Anthropic** (Claude, Ren's brain): https://console.anthropic.com/settings/keys
+- **AssemblyAI** (speech-to-text, turns your voice into text): https://www.assemblyai.com/dashboard
+
+(Optional: `DEEPGRAM_API_KEY` from https://console.deepgram.com if you set `STT_PROVIDER=deepgram`, and `GROQ_API_KEY` from https://console.groq.com/keys if you set `LLM_PROVIDER=groq` for cheap reports.)
 
 Close and reopen your terminal after installing uv or Node so the commands are found. Check with `uv --version` and `node --version`.
 
@@ -45,7 +47,7 @@ cd ..\frontend
 npm install
 ```
 
-Then open `backend/.env` in any text editor and paste your key after `ANTHROPIC_API_KEY=` (or set `LLM_PROVIDER=groq` and fill in `GROQ_API_KEY=`). Never commit this file or share your key.
+Then open `backend/.env` in any text editor and paste your keys after `ANTHROPIC_API_KEY=` and `ASSEMBLYAI_API_KEY=`. Never commit this file or share your keys.
 
 ## Run
 
@@ -58,7 +60,7 @@ cd backend
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
-The first start downloads Ren's voice model (about 350 MB) into `backend/models/`. That takes a minute or two; wait for `voice: ready` in the output. Until then the browser's own voice is used.
+The first start downloads Ren's voice model (about 120 MB) into `backend/models/`. That takes a minute or two; wait for `voice: ready` in the output before joining a call.
 
 **Terminal 2, frontend:**
 
@@ -67,7 +69,7 @@ cd frontend
 npm run dev
 ```
 
-Open http://localhost:5173 in **Chrome**, pick a problem, click **Join interview**, and allow the microphone. Headphones give the best results.
+Open http://localhost:5173, pick a problem, click **Join interview**, and allow the microphone. Headphones give the best results.
 
 To stop, press `Ctrl+C` in each terminal.
 
@@ -78,58 +80,54 @@ To stop, press `Ctrl+C` in each terminal.
 | `uv` or `npm` "not recognized" | Close and reopen the terminal after installing; on Windows, reopen PowerShell |
 | Windows: "running scripts is disabled" when running `npm` | Run once in PowerShell: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | "address already in use" / port 8000 or 5173 busy | Another copy is still running; close it, or restart the computer |
-| Ren doesn't answer, or an error about the API key | Check the key in `backend/.env`, then restart the backend |
-| Mic not working | Use Chrome, click the mic icon in the address bar and allow it, then **Try mic again** |
-| Ren sounds robotic | The voice model is still downloading or failed; look for `voice:` lines in the backend output |
-| Anything else | Send `backend/logs/mock_ai.log`. It contains what you said in your interviews, but not your API key |
+| The join card says a key is missing, or "voice is still downloading" | Add the key to `backend/.env` and restart the backend, or wait for `voice: ready` |
+| Joined but you hear nothing | Check your speakers/headphones and that the tab isn't muted; look for `call:` lines in the browser console |
+| Mic not working | Click the mic icon in the address bar, allow it, then rejoin |
+| The call dropped | Click **Rejoin interview**: the interview carries on where it was |
+| Anything else | Send `backend/logs/mock_ai.log`. It contains what you said in your interviews, but not your API keys |
 
-## AI providers
+## How a call works
 
-Set `LLM_PROVIDER` in `backend/.env`:
+```
+your mic -> WebRTC -> AssemblyAI (speech-to-text) -> Ren (Claude Sonnet 5.5) -> Kokoro voice -> WebRTC -> your speakers
+```
 
-| Provider | Interview model | Report model | Notes |
-|---|---|---|---|
-| `groq` | `openai/gpt-oss-120b` | `openai/gpt-oss-120b` | Cheap and fast. The free tier has low token-per-minute limits, so long interviews may hit them; set `INTERVIEW_MINUTES=15` while testing |
-| `anthropic` | `claude-sonnet-5-5` | `claude-opus-5-5` | Intended production setup |
+The interview is a live voice call run by [Pipecat](https://github.com/pipecat-ai/pipecat) in the backend (`backend/app/voice.py`). There is no Send button:
 
-Override models with `INTERVIEWER_MODEL` and `REPORT_MODEL`. Each interview keeps the provider it started with, so switching providers only affects new interviews. Provider code lives in `backend/app/providers/`.
-
-## How to use
-
-- Pick a problem, then click **Join interview**. Ren introduces the problem.
-- The screen is laid out like a video call: the shared C++ editor in the middle, Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor. Ren's words appear as she says them.
-- The control bar at the bottom: voice on/off, camera (an optional self-view only you see; nothing is recorded), captions, problem statement, transcript (also where you type), auto-send, and **End**. Panel and caption choices are remembered in this browser.
-- Just talk. When you pause, your turn sends itself after a short countdown. The pause it waits for depends on your last words: about 1.5 s normally, 1 s after a question ("…right?", "I'm done"), 4 s after a trailing "and / so / because", 12 s after "let me think", and longer while coding. Typing in the editor resets the timer.
-- Press **Hold** during the countdown to keep the turn open; speaking again releases it. **Send** / **Ctrl/Cmd + Enter** still send immediately, and a typed answer is always sent by hand.
-- If your turn was sent too early, just keep talking:
-  - While Ren is still thinking, her reply is skipped (shown faded as "cut off") and your new words continue your answer.
-  - Once she is speaking, talking over her stops her (barge-in). Her own voice coming through the speakers is ignored by comparing what the mic hears with what she is saying; headphones make this most reliable.
-  - Either way the next turn tells Ren you didn't hear her last reply. And if a turn clearly stops mid-sentence, Ren only says "Mm-hm" or "Go on."
-- Turn this off with **⏱ Auto-send** in the top bar (remembered in this browser). The rules live in `frontend/src/lib/turns.ts`.
-- Press **Esc** to interrupt Ren.
-- Ren's voice is made on your own machine by [Kokoro](https://github.com/hexgrad/kokoro), a free open-source voice model (see **Voice** below). If it isn't available, the browser's own voice is used instead.
-- If you are silent and not typing for 3 minutes, Ren checks in.
+- **Just talk.** When you go quiet, AssemblyAI decides you have stopped speaking, and Ren then judges whether you actually finished. If you stopped mid-sentence ("so for this…"), she waits and after about 6 seconds says something like "Mm-hm, go on". If you said "let me think", she waits quietly and checks in after about 25 seconds, without giving hints.
+- **Talk over Ren** (or type a message) to interrupt her; she stops at once and only what you heard is kept.
+- **Ren only talks.** A small fast model (Claude Haiku) reads each exchange in the background and records the interview phase, any hints she gave, and notes for the report (`backend/app/tracker.py`). That adds no waiting time.
+- **Your code** is sent to Ren as you type (it is never run). She sees it with your next words.
+- **Typing instead of talking**: open the transcript panel and type a message (Ctrl/Cmd + Enter sends it).
+- **Mute** with the mic button. If you are silent and not typing for a minute, Ren checks in (then after 2 minutes, 4 minutes, and so on, so she doesn't nag). When the time is up, or you press **End**, Ren says goodbye and the call ends.
+- **Dropped connection or page reload**: click **Rejoin interview**; Ren gets the conversation and your code back and carries on.
+- The screen is laid out like a video call: the shared C++ editor in the middle, Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. The camera is an optional self-view only you see; nothing is recorded.
 - At the end, click **View my report** (when reports are on).
 
 Reports are **off by default** while we test the conversation (each one is a paid call to the report model). To turn them on, create `frontend/.env.local` with `VITE_ENABLE_REPORTS=true` and restart `npm run dev`.
 
-## Voice
-
-Ren speaks with Kokoro's `af_heart` voice, generated by the backend (`backend/app/tts.py`, endpoint `POST /api/tts`). It is free and works offline. The first time the backend starts, it downloads the model (about 350 MB) into `backend/models/`; until then, or if it fails, the browser voice is used. Each sentence takes about 0.3 to 0.7 s to make on a Mac CPU and is requested as soon as Ren finishes writing it.
-
-Settings in `backend/.env`:
+### Settings in `backend/.env`
 
 | Setting | Default | Notes |
 |---|---|---|
+| `STT_PROVIDER` | `assemblyai` | Or `deepgram` (Deepgram Flux, needs `DEEPGRAM_API_KEY`). AssemblyAI won our comparison; see `prototype/voice/` |
+| `FILTER_INCOMPLETE_TURNS` | `true` | `false` makes Ren answer every pause, even mid-sentence |
+| `SILENCE_CHECK_SECONDS` | `60` | Seconds of silence and no typing before Ren checks in; each further check-in waits twice as long |
+| `INTERVIEWER_MODEL` | `claude-sonnet-5-5` | Ren is always Claude in the call |
+| `TRACKER_MODEL` | `claude-haiku-5-5` | Records phase, hints and notes after each of Ren's replies |
+| `LLM_PROVIDER` / `REPORT_MODEL` | `anthropic` / `claude-opus-5-5` | Set `LLM_PROVIDER=groq` for cheap reports (`openai/gpt-oss-120b`) while testing |
+| `TTS_MODEL` | `int8` | `int8` starts Ren's voice about twice as fast on a CPU; `standard` is the full model (350 MB) |
 | `TTS_VOICE` | `af_heart` | Others: `af_sarah`, `af_bella`, `af_aoede`, `bf_emma` (British), `hf_alpha` / `hf_beta` (Indian accent) |
 | `TTS_SPEED` | `1.0` | For example `0.9` slower, `1.1` faster |
-| `TTS_ENABLED` | `true` | `false` uses the browser voice only |
+| `INTERVIEW_MINUTES` | `45` | Shorter is handy while testing |
 
-Restart the backend after changing them. `GET /api/health` shows the voice and whether it is ready; the log line `voice: ready` confirms it loaded.
+Restart the backend after changing them. `GET /api/health` shows whether a call can start (`"call": null` means yes) and why not otherwise.
+
+Ren's voice is [Kokoro](https://github.com/hexgrad/kokoro), a free open-source voice model that runs on your own machine. Each call loads its own copy (a second or two when you join).
 
 ## Debugging
 
-Everything goes to `backend/logs/mock_ai.log`: each turn on the server (`app.*`) and what the browser did (`client`: mic, speech, turn-taking). Lines carry the first 8 characters of the interview id in brackets.
+Everything goes to `backend/logs/mock_ai.log`: the call on the server (`app.voice`: what you said, what Ren said, state changes, delays) and what the browser did (`client`: joining, mic, call events). Lines carry the first 8 characters of the interview id in brackets.
 
 ```bash
 tail -f backend/logs/mock_ai.log
@@ -139,14 +137,15 @@ Useful things to search for:
 
 | Search | Means |
 |---|---|
-| `429` or `Retrying request` | The AI provider rate-limited us; the turn waits and retries |
-| `slow turn` | A turn took over 8 seconds |
-| `mic:` | Mic start/stop, what was heard, permission errors |
-| `turn not sent` / `send ignored` | Send was pressed when the app wasn't waiting for you |
-| `empty reply` / `no valid update_interview` | The model answered badly |
-| `voice:` | Voice loading on the server; in the browser, `via: server` or `via: browser` per sentence |
+| `candidate:` / `ren:` | What you said (as transcribed) and what Ren said |
+| `you stopped -> Ren started` | How long Ren took to start answering |
+| `reply marker=` | How Ren judged your turn: `[ok]` finished, `[mid]` stopped mid-sentence, `[wait]` thinking (then she stays quiet) |
+| `interrupted` | You talked over Ren (or typed) and she stopped |
+| `state phase=` | The tracker's record after Ren's reply: phase, hint, interview over, note |
+| `call:` | Browser side of the call: joined, disconnected, mic problems |
+| `pipecat` | Warnings and errors from the voice pipeline |
 
-Set `LOG_LEVEL=DEBUG` in `backend/.env` to also log full prompts and raw model replies. Browser events are also in Chrome's console, prefixed `[mock-ai]`.
+Set `LOG_LEVEL=DEBUG` in `backend/.env` to also log Pipecat's own detailed output (prompts, every frame, per-turn delay breakdown). Browser events are also in the browser console, prefixed `[mock-ai]`.
 
 ## Tests
 
@@ -154,23 +153,25 @@ Set `LOG_LEVEL=DEBUG` in `backend/.env` to also log full prompts and raw model r
 cd backend && uv run pytest
 ```
 
-Tests use fake Anthropic and Groq clients, so they need no API key.
+Tests need no API keys, network or voice model.
 
 ## Project layout
 
 ```
 backend/
-  app/main.py          API routes
-  app/interviewer.py   one interview turn: prompt, streaming, state
-  app/providers/       Anthropic and Groq adapters (same interface)
+  app/main.py          API routes (sessions, joining the call, report)
+  app/voice.py         the live call: Pipecat pipeline, turn-taking, saving the transcript
+  app/tracker.py       records phase, hints and notes after each of Ren's replies
+  app/interviewer.py   what Ren is told each turn (time, phase, code)
   app/prompts.py       interviewer + report instructions, tool and schema
   app/report.py        end-of-interview grading
-  app/tts.py           Ren's voice (Kokoro)
+  app/providers/       Anthropic and Groq for the report
+  app/tts.py           downloads Ren's voice (Kokoro)
   problems/*.json      problem bank (public + private interviewer notes)
 frontend/
   src/pages/           Home, Interview, Report
-  src/lib/api.ts       API client and streaming
-  src/lib/speech.ts    speech-to-text and text-to-speech
+  src/lib/api.ts       API client
+prototype/voice/       the speech-to-text comparison (bench.py, compare.py)
 ```
 
 ## Adding a problem

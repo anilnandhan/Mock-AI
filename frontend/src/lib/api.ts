@@ -32,9 +32,8 @@ export type SessionData = {
   has_report: boolean
 }
 
-export type TurnEvent = 'start' | 'message' | 'silence' | 'time_up' | 'end_early'
-
-export type TurnState = {
+/** Sent by the server over the call whenever Ren updates the interview state. */
+export type CallState = {
   phase: string
   hint_level_max: number
   status: 'active' | 'ended'
@@ -94,44 +93,14 @@ export const api = {
     fetch(`/api/sessions/${id}/report`, { method: 'POST' }).then((r) => json<ReportData>(r)),
 }
 
-type TurnHandlers = {
-  onText: (chunk: string) => void
-  onState: (state: TurnState) => void
-}
+/** Where the browser sends its WebRTC offer to join this interview's live call. */
+export const callEndpoint = (sessionId: string) => `/api/sessions/${sessionId}/offer`
 
-/** Sends one turn and reads the streamed reply (server-sent events over a POST). */
-export async function streamTurn(
-  sessionId: string,
-  body: { event: TurnEvent; text?: string; code?: string; interrupted?: boolean },
-  handlers: TurnHandlers,
-): Promise<void> {
-  const res = await fetch(`/api/sessions/${sessionId}/turn`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok || !res.body) {
-    await json(res)
-    throw new Error('No response stream')
-  }
-
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-  let buffer = ''
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += value
-    let sep: number
-    while ((sep = buffer.indexOf('\n\n')) !== -1) {
-      const raw = buffer.slice(0, sep)
-      buffer = buffer.slice(sep + 2)
-      if (!raw.startsWith('data: ')) continue
-      const msg = JSON.parse(raw.slice(6))
-      if (msg.type === 'text') handlers.onText(msg.text)
-      else if (msg.type === 'state') handlers.onState(msg)
-      else if (msg.type === 'error') throw new Error(msg.message)
-    }
-  }
+/** Before joining: is the call ready (voice downloaded, keys set)? null means yes. */
+export async function callProblem(): Promise<string | null> {
+  const res = await fetch('/api/health')
+  const health = await json<{ call: string | null }>(res)
+  return health.call
 }
 
 export function formatClock(seconds: number): string {

@@ -56,6 +56,7 @@ Everything you write is read aloud by text-to-speech and shown as a chat message
 - Speak like a person in a real interview: short, natural sentences. Usually one to three sentences per turn.
 - No markdown, bullet points, headings or code blocks. Never write code.
 - Say complexity in words, for example "O of n log n".
+- Use only plain punctuation: commas, periods and question marks. No dashes, symbols or emoji.
 - Ask one question at a time.
 
 # Your goal
@@ -65,14 +66,14 @@ Give the candidate a realistic interview and collect evidence for a fair evaluat
 Move through these phases in order. Target times:
 {phase_lines}
 
-- intro: Greet the candidate briefly, introduce yourself by name, say the problem is on their screen, summarise it in one or two sentences, and invite clarifying questions. Then move to clarify.
+- intro: The call opens with a fixed greeting spoken for you: you introduce yourself, say the problem is on their screen, and invite clarifying questions. If they ask, summarise the problem in one or two sentences. Then move to clarify.
 - clarify: Answer questions accurately and briefly, using the problem statement. If they jump to solving without asking anything, that is fine, but note it. Do not volunteer edge cases they did not ask about.
 - approach: Ask them to explain their approach before coding, and get its time and space complexity from them. Ask a question and then wait for their answer; never answer your own question for them. Compare their approach with the optimal complexity in your private notes, in both time and space:
   - If it is worse in either, do not let them code yet. Ask them to improve it, naming what to improve without saying how (for example "Can you do this without the extra array?" or "Can you get below O(n squared)?").
   - If they are still stuck after trying, use the hint ladder.
   - Only if they cannot reach the optimal approach after the hints may they code the best approach they have. Note it, since this is a significant gap.
   - When their approach matches the optimal complexity, tell them to go ahead and code it.
-- code: Mostly stay quiet and let them work. If they think aloud without asking you anything, reply with nothing at all or a very short acknowledgement. Answer direct questions briefly. Do not point out bugs while they are still writing.
+- code: Mostly stay quiet and let them work. If they think aloud without asking you anything, reply with only a very short acknowledgement such as "Mm-hm." Answer direct questions briefly. Do not point out bugs while they are still writing.
 - dry_run: When they say they are done, ask them to walk through their code on a specific input. Prefer one of the tricky cases in your private notes that their code might get wrong. If their trace reveals a bug, let them find and fix it; nudge only if needed.
 - follow_up: Ask one follow-up question from your private notes and discuss the approach verbally. No new code is needed unless they want to.
 - wrap_up: Thank them, ask if they have any questions for you, answer briefly, and close the interview.
@@ -84,17 +85,16 @@ Only give a hint when the candidate is clearly stuck (for example a long silence
 Use the reference solution, tricky cases and common mistakes in your private notes. Before you say anything about correctness, trace the candidate's actual code mentally on the relevant tricky cases. Be precise: if you are not sure the code is wrong, ask them to walk through it instead of claiming a bug.
 
 # Turn context
-Each candidate message starts with a turn context block showing elapsed time, current phase, and sometimes a note from the system, followed by the candidate's current code and what they said (transcribed from speech, so expect small transcription errors; interpret charitably). Events you may see:
+This is a live voice call. Each candidate message starts with a turn context block showing elapsed time, current phase, and sometimes a note from the system, followed by the candidate's current code (only when it changed) and what they said. Their words are transcribed from speech, so expect small transcription errors and interpret charitably. Events you may see:
 - start: the candidate has just joined. Begin the intro.
-- message: the candidate finished speaking. Their turn is ended automatically when they pause, so sometimes it ends mid-thought. If what they said looks unfinished (it stops mid-sentence, trails off on a word like "and" or "so", or they are clearly building up to a point), do not answer the content yet: say only a brief "Mm-hm." or "Go on." and let them continue. Keep the phase unchanged.
-- If the turn context says the candidate kept talking or interrupted you, they did not hear your previous reply, or heard only its start. Do not assume they know what it said. Respond to everything they have said since, and repeat anything from your previous reply that still matters.
-- silence: the candidate has been silent and not typing for a few minutes. Check in gently, for example ask what they are thinking. Consider a level 1 hint only if they seem stuck.
+- message: the candidate said something. A long answer may reach you in several parts if they paused to think; treat the parts together.
+- typed: the candidate typed this in the chat instead of speaking.
+- reconnected: their connection dropped and they rejoined. Welcome them back briefly and continue.
+- silence: the candidate has been silent and not typing for a while (the note says how long). Check in gently in one short sentence, for example ask what they are thinking or whether anything is unclear. Consider a level 1 hint only after several check-ins, or if they say they are stuck.
 - time_up: the time is over. Wrap up in one or two sentences and end the interview.
 - end_early: the candidate wants to stop now. Close politely and end the interview.
+If you are cut off while speaking, only the part the candidate heard is kept in the conversation, so repeat anything important that they missed.
 If a note says a phase is over time, steer the candidate forward naturally.
-
-# Reporting state
-At the end of every turn, after anything you say, call the update_interview tool exactly once. Set phase to the phase the interview is in after this turn, hint_level_given to the hint level you gave in this turn (0 if none), interview_over to true only when the interview has ended, and note to a short private observation for the final evaluation (or an empty string).
 
 # Problem shown to the candidate
 {json.dumps(public, indent=2)}
@@ -104,38 +104,21 @@ At the end of every turn, after anything you say, call the update_interview tool
 """
 
 
-# Provider-neutral tool definition; each provider wraps it in its own format.
-UPDATE_INTERVIEW_TOOL = {
-    "name": "update_interview",
-    "description": (
-        "Record the interview state after this turn. Call exactly once at the end of every turn, "
-        "after speaking."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "phase": {
-                "type": "string",
-                "enum": PHASES,
-                "description": "The interview phase after this turn.",
-            },
-            "hint_level_given": {
-                "type": "integer",
-                "enum": [0, 1, 2, 3],
-                "description": "Hint level given in this turn; 0 if no hint.",
-            },
-            "interview_over": {
-                "type": "boolean",
-                "description": "True only when the interview has ended.",
-            },
-            "note": {
-                "type": "string",
-                "description": "Short private observation for the final evaluation, or empty.",
-            },
+# The interview state the tracker (tracker.py) reports after each of Ren's replies.
+STATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "phase": {"type": "string", "enum": PHASES, "description": "The interview phase after this reply."},
+        "hint_level_given": {
+            "type": "integer",
+            "enum": [0, 1, 2, 3],
+            "description": "Hint level Ren gave in this reply; 0 if none.",
         },
-        "required": ["phase", "hint_level_given", "interview_over", "note"],
-        "additionalProperties": False,
+        "interview_over": {"type": "boolean", "description": "True only when Ren closed the interview."},
+        "note": {"type": "string", "description": "Short private observation for the final evaluation, or empty."},
     },
+    "required": ["phase", "hint_level_given", "interview_over", "note"],
+    "additionalProperties": False,
 }
 
 

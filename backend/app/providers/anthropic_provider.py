@@ -7,7 +7,7 @@ from typing import Any
 import anthropic
 
 from ..config import settings
-from .base import ProviderError, ToolCall, TurnOutcome
+from .base import ProviderError
 
 # Server-side refusal fallback: if a safety classifier declines a request,
 # the API re-runs it on a fallback model inside the same call, so an
@@ -40,51 +40,6 @@ class AnthropicProvider:
     def __init__(self, interviewer_model: str, report_model: str):
         self.interviewer_model = interviewer_model
         self.report_model = report_model
-
-    def user_entry(self, pending_tool_ids: list[str], text: str) -> list[dict]:
-        content: list[dict] = [
-            {"type": "tool_result", "tool_use_id": tid, "content": "Recorded."} for tid in pending_tool_ids
-        ]
-        content.append({"type": "text", "text": text})
-        return content
-
-    async def stream_turn(self, system: str, history: list[tuple[str, Any]], tool: dict):
-        messages = [{"role": role, "content": stored} for role, stored in history]
-        started = time.monotonic()
-        async with get_client().beta.messages.stream(
-            model=self.interviewer_model,
-            max_tokens=8000,
-            system=system,
-            tools=[{**tool, "strict": True, "eager_input_streaming": True}],
-            tool_choice={"type": "auto"},
-            messages=messages,
-            output_config={"effort": "low"},
-            cache_control={"type": "ephemeral"},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
-        ) as stream:
-            async for ev in stream:
-                if ev.type == "text" and ev.text:
-                    yield ev.text
-            final = await stream.get_final_message()
-        _log_usage("turn", self.interviewer_model, final, started)
-        log.debug("anthropic raw reply: %s", json.dumps([b.to_dict(exclude_none=True) for b in final.content])[:4000])
-
-        if final.stop_reason == "refusal":
-            yield TurnOutcome(status="refusal")
-            return
-        tool_calls = [
-            ToolCall(id=b.id, name=b.name, input=b.input if isinstance(b.input, dict) else None)
-            for b in final.content
-            if b.type == "tool_use"
-        ]
-        yield TurnOutcome(
-            status="truncated" if final.stop_reason == "max_tokens" else "ok",
-            spoken="".join(b.text for b in final.content if b.type == "text").strip(),
-            tool_calls=tool_calls,
-            # Stored verbatim (thinking and tool_use blocks included) and replayed unchanged.
-            stored=[b.to_dict(exclude_none=True) for b in final.content],
-        )
 
     async def generate_json(self, system: str, user_text: str, schema: dict, name: str) -> dict:
         started = time.monotonic()

@@ -1,19 +1,18 @@
 import json
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from .config import settings
-from .db import engine, get_db, init_db
-from .interviewer import TurnEvent, elapsed_seconds, run_turn
+from .db import get_db, init_db
+from .interviewer import elapsed_seconds
 from .models import InterviewSession, Message, Report, utcnow
 from .problems import PublicProblem, all_problems, get_problem, to_public
+from .readiness import call_problem
 from .report import ReportError, generate_report
 
 from . import tts
@@ -40,10 +39,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# One turn at a time per session.
-_session_locks: dict[str, asyncio.Lock] = {}
-
-
 class ProblemSummary(BaseModel):
     id: str
     title: str
@@ -55,12 +50,25 @@ class CreateSessionIn(BaseModel):
     problem_id: str
 
 
-class TurnIn(BaseModel):
-    event: TurnEvent
-    text: str = ""
-    code: str | None = None
-    # The candidate kept talking or talked over the reply, so they did not hear it.
-    interrupted: bool = False
+class OfferIn(BaseModel):
+    """The browser's WebRTC offer (sent by the Pipecat client)."""
+
+    sdp: str
+    type: str
+    pc_id: str | None = None
+    restart_pc: bool | None = None
+    request_data: dict | None = None
+
+
+class IceCandidateIn(BaseModel):
+    candidate: str
+    sdp_mid: str
+    sdp_mline_index: int
+
+
+class IcePatchIn(BaseModel):
+    pc_id: str
+    candidates: list[IceCandidateIn]
 
 
 class ClientLogEntry(BaseModel):
@@ -128,24 +136,15 @@ def _session_out(db: Session, session: InterviewSession, problem) -> SessionOut:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True, "problems": len(all_problems()), "provider": settings.llm_provider, "voice": tts.status()}
-
-
-class SpeakIn(BaseModel):
-    text: str
-
-
-@app.post("/api/tts")
-def speak(body: SpeakIn):
-    """One sentence of Ren's speech as WAV audio. 503 means: use the browser voice."""
-    text = body.text.strip()[:1000]
-    if not text:
-        raise HTTPException(400, "Nothing to say.")
-    try:
-        audio = tts.synthesize(text)
-    except tts.VoiceNotReady as e:
-        raise HTTPException(503, f"The voice is not ready ({e}).")
-    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    return {
+        "ok": True,
+        "problems": len(all_problems()),
+        "provider": settings.llm_provider,
+        "speech_to_text": settings.stt_provider,
+        "voice": tts.status(),
+        # Why a live call can't start right now (None when it can).
+        "call": call_problem(),
+    }
 
 
 @app.get("/api/problems", response_model=list[ProblemSummary])
@@ -171,40 +170,32 @@ def get_session(session_id: str, db: Session = Depends(get_db)):
     return _session_out(db, session, problem)
 
 
-@app.post("/api/sessions/{session_id}/turn")
-async def turn(session_id: str, body: TurnIn, db: Session = Depends(get_db)):
+@app.post("/api/sessions/{session_id}/offer")
+async def offer(session_id: str, body: OfferIn, db: Session = Depends(get_db)):
+    """Join (or rejoin) the live voice call for this interview over WebRTC."""
     session, problem = _load(db, session_id)
-    sid = session_id[:8]
-
-    def reject(reason: str):
-        log.warning("[%s] turn rejected (event=%s): %s", sid, body.event, reason)
-        raise HTTPException(409, reason)
-
     if session.status != "active":
-        reject("This interview has ended")
-    if body.event == "start" and db.exec(select(Message).where(Message.session_id == session_id)).first():
-        reject("This interview has already started")
+        raise HTTPException(409, "This interview has ended")
+    from . import voice  # imports Pipecat; kept out of startup for fast tests
 
-    lock = _session_locks.setdefault(session_id, asyncio.Lock())
-    if lock.locked():
-        reject("The interviewer is still responding")
+    request = voice.SmallWebRTCRequest(**body.model_dump())
+    try:
+        return await voice.handle_offer(session_id, problem, request)
+    except voice.CallUnavailable as e:
+        raise HTTPException(503, str(e))
 
-    async def stream():
-        # The request-scoped db session may close before streaming finishes,
-        # so the turn uses its own.
-        async with lock:
-            with Session(engine) as turn_db:
-                turn_session = turn_db.get(InterviewSession, session_id)
-                async for chunk in run_turn(
-                    turn_db, turn_session, problem, body.event, body.text, body.code, body.interrupted
-                ):
-                    yield chunk
 
-    return StreamingResponse(
-        stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+@app.patch("/api/sessions/{session_id}/offer")
+async def offer_ice(session_id: str, body: IcePatchIn):
+    """More network candidates for an open call (WebRTC trickle ICE)."""
+    from . import voice
+
+    await voice.handle_ice(
+        voice.SmallWebRTCPatchRequest(
+            pc_id=body.pc_id, candidates=[voice.IceCandidate(**c.model_dump()) for c in body.candidates]
+        )
     )
+    return {"status": "ok"}
 
 
 @app.post("/api/sessions/{session_id}/report")

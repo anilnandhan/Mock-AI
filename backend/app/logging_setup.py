@@ -34,4 +34,26 @@ def setup_logging() -> None:
     # Our own code follows LOG_LEVEL; libraries stay at INFO so DEBUG isn't flooded.
     for name in ("app", "client"):
         logging.getLogger(name).setLevel(level)
+    _route_pipecat_logs()
     root._mock_ai_configured = True  # type: ignore[attr-defined]
+
+
+def _route_pipecat_logs() -> None:
+    """Pipecat logs through loguru; send its warnings and errors to our log instead.
+
+    LOG_LEVEL=DEBUG also passes Pipecat's own (very chatty) debug lines through.
+    """
+    try:
+        from loguru import logger
+    except ImportError:
+        return
+    pipecat_log = logging.getLogger("pipecat")
+    debug = settings.log_level.upper() == "DEBUG"
+    pipecat_log.setLevel(logging.DEBUG if debug else logging.WARNING)
+
+    def sink(message) -> None:
+        record = message.record
+        pipecat_log.log(record["level"].no, "%s", record["message"])
+
+    logger.remove()
+    logger.add(sink, level="DEBUG" if debug else "WARNING", format="{message}")

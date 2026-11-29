@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { navigate } from '../App'
 import { api, type ProblemSummary } from '../lib/api'
-import { speechSupported } from '../lib/speech'
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'] as const
+
+const CALLS_SUPPORTED =
+  typeof RTCPeerConnection !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
 
 export default function Home() {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null)
@@ -39,8 +41,8 @@ export default function Home() {
         <p>Practise a real coding interview out loud. Pick a topic and difficulty, then talk it through with your AI interviewer.</p>
       </header>
 
-      {!speechSupported.recognition && (
-        <div className="notice">Voice needs Google Chrome. In this browser you can still type your answers.</div>
+      {!CALLS_SUPPORTED && (
+        <div className="notice">This browser can't make voice calls. Use a recent Chrome, Edge, Safari or Firefox.</div>
       )}
       {error && <div className="notice error">{error}</div>}
 
