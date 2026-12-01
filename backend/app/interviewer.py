@@ -5,16 +5,58 @@ before it reaches the model. Earlier messages are never edited, so the
 conversation stays append-only and prompt caching keeps working.
 """
 
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from .config import settings
 from .models import InterviewSession, utcnow
 from .prompts import PHASE_TARGET_MINUTES
 
 # message: the candidate spoke. typed: they typed in the chat. The rest are events.
-TurnEvent = Literal["start", "reconnected", "message", "typed", "silence", "time_up", "end_early"]
+TurnEvent = Literal["start", "reconnected", "message", "typed", "silence", "idle", "time_up", "end_early"]
 
 TURN_CONTEXT_TAG = "<turn_context>"
+
+# The least time between two hints, so the candidate has time to work with each one.
+HINT_GAP_SECONDS = 120
+# Phases where the main problem's hint ladder applies.
+HINT_PHASES = ("clarify", "approach", "code", "dry_run")
+
+
+class HintState(NamedTuple):
+    """Hints Ren has given so far: (level, elapsed seconds) in order, and how many
+    times the candidate has spoken or typed since the last one."""
+
+    given: list[tuple[int, int]]
+    tries_since_last: int
+
+
+def hint_lines(hints: HintState, elapsed: int) -> list[str]:
+    """What Ren is told about hints this turn: what she gave, and whether another is allowed."""
+    if not hints.given:
+        return [
+            "hints given: none. If they are stuck, ask a guiding question first; "
+            "a hint, if still needed after that, starts at level 1."
+        ]
+    done = ", ".join(f"level {level} at {fmt_mmss(at)}" for level, at in hints.given)
+    top = max(level for level, _ in hints.given)
+    ago = elapsed - hints.given[-1][1]
+    lines = [f"hints given: {done} (last one {fmt_mmss(max(0, ago))} ago, candidate turns since: {hints.tries_since_last})"]
+    if top >= 3:
+        lines.append(
+            "note: All hint levels are used. Give no more of the solution. Ask questions about their own "
+            "ideas, and if they still cannot get it, let them code the best approach they have."
+        )
+    elif ago < HINT_GAP_SECONDS or hints.tries_since_last < 2:
+        lines.append(
+            "note: Too soon for another hint. Help them use the last one: ask a smaller guiding question "
+            "about it, or ask them to try it on a tiny example. Reveal nothing new."
+        )
+    else:
+        lines.append(
+            f"note: If they have really tried since the last hint and are still stuck, you may give level "
+            f"{top + 1}. Otherwise keep asking guiding questions."
+        )
+    return lines
 
 
 def fmt_mmss(seconds: int) -> str:
@@ -31,6 +73,7 @@ def build_turn_text(
     text: str,
     code: str | None,
     force_code: bool = False,
+    hints: HintState | None = None,
 ) -> str:
     """The text Ren gets for this turn. Pure function, easy to test.
 
@@ -52,6 +95,8 @@ def build_turn_text(
         lines.append(f"note: The {session.phase} phase is over time. Steer the candidate forward.")
     if event != "time_up" and total - elapsed <= 5 * 60 and session.phase not in ("follow_up", "wrap_up"):
         lines.append("note: Less than 5 minutes left. Start moving toward wrap-up.")
+    if hints is not None and session.phase in HINT_PHASES:
+        lines += hint_lines(hints, elapsed)
     lines.append("</turn_context>")
 
     if code is not None:
@@ -73,6 +118,12 @@ def build_turn_text(
         )
     elif event == "silence":
         lines.append(f"(The candidate has been silent and not typing for {text or 'a while'}.)")
+    elif event == "idle":
+        lines.append(
+            f"(The candidate has not spoken, typed or changed their code for {text or 'a long time'}, and has not "
+            "answered your check-ins. They have probably stepped away. Close the interview kindly in one or two "
+            "sentences: say you are ending it here and they can start a new one any time.)"
+        )
     elif event == "time_up":
         lines.append("(Time is up.)")
     elif event == "end_early":

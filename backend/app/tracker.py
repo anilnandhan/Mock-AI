@@ -39,8 +39,13 @@ def tracker_system_prompt(problem: Problem) -> str:
 - wrap_up: Ren thanks the candidate, answers their questions, and closes.
 
 # What to report
-- phase: the phase the interview is in after Ren's reply. Phases only move forward, normally one at a time. Move on when Ren moves on (for example she asks for the approach, says "go ahead and code it", asks for a walkthrough, or asks a follow-up).
-- hint_level_given: the hint level Ren gave in this reply, 0 if none. A hint is Ren giving away part of the solution idea. Clarifying the problem, asking a question, or saying "can you do better" is not a hint. Levels, from the interviewer's private hint ladder:
+- phase: the phase the interview is in after Ren's reply. Phases only move forward, normally one at a time. Move on when Ren moves on:
+  - approach: Ren asks for their approach, or the candidate starts describing one.
+  - code: only when Ren explicitly tells them to start writing code (for example "go ahead and code it"). Pushing them to improve the approach ("can you do better", "can you get below O of n squared"), guiding questions and worked examples all stay in approach.
+  - dry_run: Ren asks them to walk through their finished code on an input.
+  - follow_up: Ren asks a follow-up question about a variation.
+  - wrap_up: Ren thanks them or closes, or time is up.
+- hint_level_given: the hint level Ren gave in this reply, 0 if none. A hint is Ren saying part of the solution idea that the candidate has not said themselves, in any form, including inside a question (for example "Since X is all you need at each step, how would you keep track of it?" gives away X). Not a hint: a question that only points at what to think about without containing the answer, suggesting they try an example, confirming or restating what the candidate said, or repeating or rephrasing a hint already given (report 0 for these). Pick the level from the ladder that best matches what Ren revealed; if it reveals more than a level, use the higher one. Levels, from the interviewer's private hint ladder:
 {json.dumps(hints, indent=2)}
 - interview_over: true only if Ren's reply closes the interview (she says goodbye or thanks them for their time and ends).
 - note: one short private observation useful for the final evaluation (what the candidate did well or badly in this exchange), or an empty string.
@@ -49,11 +54,30 @@ def tracker_system_prompt(problem: Problem) -> str:
 {problem.title}: {problem.statement}"""
 
 
-async def track(problem: Problem, phase: str, elapsed: str, candidate: list[str], ren: str) -> dict | None:
-    """The interview state after Ren's latest reply, or None if the call failed."""
+async def track(
+    problem: Problem,
+    phase: str,
+    elapsed: str,
+    candidate: list[str],
+    ren: str,
+    recent: list[str] | None = None,
+    hints: list[tuple[int, str]] | None = None,
+) -> dict | None:
+    """The interview state after Ren's latest reply, or None if the call failed.
+
+    recent: the few exchanges before this one ("Candidate: ..." / "Ren: ..."), so a
+    repeated hint or an idea the candidate already said is recognised.
+    hints: hints already recorded, as (level, mm:ss).
+    """
     said = "\n".join(f"- {c}" for c in candidate) or "(nothing; Ren spoke on her own, for example a check-in)"
+    given = ", ".join(f"level {level} at {at}" for level, at in hints or []) or "none"
+    earlier = "\n".join(recent or []) or "(nothing yet)"
     user = f"""Current phase: {phase}
 Elapsed: {elapsed}
+Hints already given: {given}
+
+Earlier in the conversation (for context only):
+{earlier}
 
 The candidate said (since Ren's previous reply):
 {said}

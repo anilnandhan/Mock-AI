@@ -61,7 +61,15 @@ from pipecat.turns.user_turn_strategies import (
 from . import tts
 from .config import settings
 from .db import engine
-from .interviewer import TURN_CONTEXT_TAG, TurnEvent, build_turn_text, elapsed_seconds, fmt_mmss
+from .interviewer import (
+    TURN_CONTEXT_TAG,
+    HINT_PHASES,
+    HintState,
+    TurnEvent,
+    build_turn_text,
+    elapsed_seconds,
+    fmt_mmss,
+)
 from .models import InterviewSession, Message, utcnow
 from .problems import Problem
 from .prompts import interviewer_system_prompt
@@ -250,8 +258,9 @@ class FirstClauseAggregator(SimpleTextAggregator):
 
 
 def _make_tts():
-    from pipecat.services.kokoro.tts import KokoroTTSService
     from pipecat.transcriptions.language import Language
+
+    from .voice_timing import TimedKokoroTTSService as KokoroTTSService
 
     voice_settings = {"voice": settings.tts_voice, "speed": settings.tts_speed}
     if settings.tts_voice.startswith("b"):  # British voices
@@ -325,7 +334,8 @@ class InterviewCall:
         self.ending = False  # the interview is over once Ren finishes speaking
         self.finished = False
         self.time_up_sent = False
-        self.last_activity = time.monotonic()
+        self.last_activity = time.monotonic()  # anyone's: the candidate's or Ren's (for check-in timing)
+        self.last_candidate = time.monotonic()  # the candidate's own: speech, typing or a code edit
         self.bot_speaking = False
         self.silence_checks = 0  # check-ins since the candidate last spoke
         self.greeting_left = 0  # parts of the opening greeting still to be spoken
@@ -382,10 +392,41 @@ class InterviewCall:
             return  # already annotated, or a system note
         last["content"] = self._turn_text("message", text)
 
+    def _hints(self, db: Session) -> HintState:
+        """The hints Ren has given (from the tracker's records) and the candidate's turns since."""
+        rows = db.exec(
+            select(Message).where(Message.session_id == self.session_id).order_by(Message.id)
+        ).all()
+        given: list[tuple[int, int]] = []
+        tries = 0
+        for m in rows:
+            level = json.loads(m.meta_json).get("hint_level_given", 0) if m.kind == "ai" and m.meta_json else 0
+            if level and m.phase in HINT_PHASES:
+                given.append((level, m.elapsed_seconds))
+                tries = 0
+            elif m.kind == "candidate":
+                tries += 1
+        return HintState(given, tries)
+
+    def _recent(self, db: Session, before: int, limit: int = 8) -> list[str]:
+        """The last few things said before a message, oldest first, for the tracker."""
+        rows = db.exec(
+            select(Message)
+            .where(Message.session_id == self.session_id, Message.id < before, Message.kind.in_(("candidate", "ai")))
+            .order_by(Message.id.desc())
+            .limit(limit)
+        ).all()
+        rows = list(reversed(rows))
+        while rows and rows[-1].kind == "candidate":
+            rows.pop()  # said since Ren's last reply: the tracker gets those separately
+        who = {"candidate": "Candidate", "ai": "Ren"}
+        return [f"{who[m.kind]}: {m.display_text}" for m in rows if m.display_text]
+
     def _turn_text(self, event: TurnEvent, text: str) -> str:
         with Session(engine) as db:
             session = self._session(db)
-            body = build_turn_text(session, event, text, self.code, force_code=self.rejoining)
+            hints = self._hints(db)  # this turn's words are already saved, so they count as a try
+            body = build_turn_text(session, event, text, self.code, force_code=self.rejoining, hints=hints)
             if session.last_code_sent != self.code or self.rejoining:
                 session.last_code_sent = self.code
                 db.add(session)
@@ -403,7 +444,7 @@ class InterviewCall:
             self.heard.append(f"(typed) {text.strip()}")
         elif event not in ("start", "reconnected"):
             self._save("event", "user", f"[{event}]", code=self.code)
-        if event in ("time_up", "end_early"):
+        if event in ("time_up", "end_early", "idle"):
             self.ending = True
         if event in ("typed", "end_early") and self.bot_speaking and self.task.rtvi:
             # Like talking over her: Ren stops, and only what was heard is kept.
@@ -452,7 +493,9 @@ class InterviewCall:
             with Session(engine) as db:
                 session = self._session(db)
                 phase, elapsed = session.phase, fmt_mmss(elapsed_seconds(session))
-            state = await track(self.problem, phase, elapsed, heard, ren_text)
+                hints = [(level, fmt_mmss(at)) for level, at in self._hints(db).given]
+                recent = self._recent(db, before=message_id)
+            state = await track(self.problem, phase, elapsed, heard, ren_text, recent=recent, hints=hints)
             if not state:
                 return
             with Session(engine) as db:
@@ -513,10 +556,20 @@ class InterviewCall:
                 self.time_up_sent = True
                 await self.send_event("time_up")
                 continue
-            # Check in after a minute of silence, then wait twice as long each time.
+            if self.bot_speaking or self.ending:
+                continue
+            # Nobody there for a long time: close the call instead of checking in forever.
+            away = time.monotonic() - self.last_candidate
+            if away >= settings.idle_end_seconds:
+                await self.send_event("idle", f"{round(away / 60)} minutes")
+                continue
+            # Check in after a minute of silence, then wait twice as long each time,
+            # and stop after a few unanswered check-ins.
+            if self.silence_checks >= settings.max_silence_checks:
+                continue
             limit = min(settings.silence_check_seconds * 2**self.silence_checks, 300)
             quiet = time.monotonic() - self.last_activity
-            if quiet > limit and not self.bot_speaking and not self.ending:
+            if quiet > limit:
                 self.last_activity = time.monotonic()
                 self.silence_checks += 1
                 await self.send_event("silence", f"{round(quiet)} seconds")
@@ -576,7 +629,7 @@ class InterviewCall:
 
         @aggregators.user().event_handler("on_user_turn_started")
         async def on_user_started(_aggregator, *_args):
-            self.last_activity = time.monotonic()
+            self.last_activity = self.last_candidate = time.monotonic()
 
         @aggregators.user().event_handler("on_user_turn_message_added")
         async def on_user_message(_aggregator, message):
@@ -586,7 +639,7 @@ class InterviewCall:
                 log.info("[%s] candidate: %s", self.sid, text[:300])
                 self._save("candidate", "user", text, code=self.code)
                 self.heard.append(text)
-            self.last_activity = time.monotonic()
+            self.last_activity = self.last_candidate = time.monotonic()
 
         @aggregators.assistant().event_handler("on_assistant_turn_started")
         async def on_ren_started(_aggregator, *_args):
@@ -637,11 +690,11 @@ class InterviewCall:
                 code = data.get("code")
                 if isinstance(code, str) and code != self.code:
                     self.code = code[:50_000]
-                    self.last_activity = time.monotonic()
+                    self.last_activity = self.last_candidate = time.monotonic()
             elif msg.type == "typed":
                 text = str(data.get("text", "")).strip()[:4000]
                 if text:
-                    self.last_activity = time.monotonic()
+                    self.last_activity = self.last_candidate = time.monotonic()
                     self.silence_checks = 0
                     await self.send_event("typed", text)
             elif msg.type == "end":

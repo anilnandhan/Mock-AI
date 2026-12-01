@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     # Seconds of silence (no speech, no typing) before Ren checks in. Each further
     # check-in in the same silence waits twice as long (up to 5 minutes).
     silence_check_seconds: float = 60.0
+    # Ren stops checking in after this many unanswered check-ins...
+    max_silence_checks: int = 3
+    # ...and closes the call after this long with no speech, typing or code edits
+    # (the candidate has probably walked away; an open call keeps costing money).
+    idle_end_seconds: float = 600.0
 
     # Ren's voice (Kokoro, runs locally, downloaded on first start).
     tts_enabled: bool = True

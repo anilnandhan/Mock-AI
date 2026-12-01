@@ -101,7 +101,7 @@ The interview is a live voice call run by [Pipecat](https://github.com/pipecat-a
 - **Typing instead of talking**: open the transcript panel and type a message (Ctrl/Cmd + Enter sends it).
 - **Mute** with the mic button. If you are silent and not typing for a minute, Ren checks in (then after 2 minutes, 4 minutes, and so on, so she doesn't nag). When the time is up, or you press **End**, Ren says goodbye and the call ends.
 - **Dropped connection or page reload**: click **Rejoin interview**; Ren gets the conversation and your code back and carries on.
-- The screen is laid out like a video call: the shared C++ editor in the middle, Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. The camera is an optional self-view only you see; nothing is recorded.
+- The screen is laid out like a video call: the shared C++ editor in the middle, Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. There is no camera: your tile shows a mic level bar, so you can see Ren hears you.
 - At the end, click **View my report** (when reports are on).
 
 Reports are **off by default** while we test the conversation (each one is a paid call to the report model). To turn them on, create `frontend/.env.local` with `VITE_ENABLE_REPORTS=true` and restart `npm run dev`.

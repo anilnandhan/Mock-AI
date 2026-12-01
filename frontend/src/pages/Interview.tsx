@@ -7,7 +7,7 @@ import { api, callEndpoint, callProblem, formatClock, type CallState, type Sessi
 import { dlog, setDebugSession } from '../lib/debug'
 import { REPORTS_ENABLED } from '../lib/features'
 import {
-  CamIcon, CamOffIcon, CaptionsIcon, ChatIcon, DocIcon, HangUpIcon, MicIcon, MicOffIcon,
+  CaptionsIcon, ChatIcon, DocIcon, HangUpIcon, MicIcon, MicOffIcon,
 } from '../components/Icons'
 
 /**
@@ -87,15 +87,22 @@ export default function Interview({ sessionId }: { sessionId: string }) {
   const [interim, setInterim] = useState('')
   const [typed, setTyped] = useState('')
   const [ending, setEnding] = useState(false)
+  // The "End the interview?" panel (in the page, not a browser pop-up, which some
+  // browsers block or never show).
+  const [confirmingEnd, setConfirmingEnd] = useState(false)
+  useEffect(() => {
+    if (!confirmingEnd) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setConfirmingEnd(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [confirmingEnd])
   const [now, setNow] = useState(Date.now())
-  // Call layout: side panels, captions and the optional self-view camera.
+  // Call layout: side panels and captions.
   const [showProblem, setShowProblem] = useState(() => loadFlag('mock-ai:show-problem', true))
   const [showChat, setShowChat] = useState(() => loadFlag('mock-ai:show-chat', false))
   const [captions, setCaptions] = useState(() => loadFlag('mock-ai:captions', true))
-  const [camOn, setCamOn] = useState(false)
-  const [camError, setCamError] = useState<string | null>(null)
-  const camStream = useRef<MediaStream | null>(null)
-  const camVideo = useRef<HTMLVideoElement>(null)
+  // How loud your mic is right now (0 to 1), shown on your tile so you can see Ren hears you.
+  const [micLevel, setMicLevel] = useState(0)
 
   const client = useRef<PipecatClient | null>(null)
   const renAudio = useRef<HTMLAudioElement>(null)
@@ -239,6 +246,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
           youTurnOpen.current = false
         },
         onBotStoppedSpeaking: () => setRenTalking(false),
+        onLocalAudioLevel: (level: number) => setMicLevel(level),
         onUserStartedSpeaking: () => setYouTalking(true),
         onUserStoppedSpeaking: () => setYouTalking(false),
         onUserTranscript: onYourWords,
@@ -283,7 +291,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
   }
 
   function endEarly() {
-    if (!window.confirm(REPORTS_ENABLED ? 'End the interview now and get your report?' : 'End the interview now?')) return
+    setConfirmingEnd(false)
     if (mode !== 'live') {
       navigate('/')
       return
@@ -317,30 +325,6 @@ export default function Interview({ sessionId }: { sessionId: string }) {
     set(!value)
     saveFlag(key, !value)
   }
-
-  // Self-view camera: only shown on this screen, never recorded or sent anywhere.
-  async function toggleCamera() {
-    setCamError(null)
-    if (camStream.current) {
-      camStream.current.getTracks().forEach((t) => t.stop())
-      camStream.current = null
-      setCamOn(false)
-      return
-    }
-    try {
-      camStream.current = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
-      setCamOn(true)
-    } catch (e) {
-      dlog('camera failed', { name: (e as DOMException).name }, 'warn')
-      setCamError('Camera unavailable')
-    }
-  }
-
-  useEffect(() => {
-    if (camVideo.current) camVideo.current.srcObject = camOn ? camStream.current : null
-  }, [camOn])
-
-  useEffect(() => () => camStream.current?.getTracks().forEach((t) => t.stop()), [])
 
   const onEditorMount: OnMount = () => {}
 
@@ -409,9 +393,21 @@ export default function Interview({ sessionId }: { sessionId: string }) {
             <button className="primary big" disabled={mode === 'connecting'} onClick={() => void join()}>
               {mode === 'connecting' ? 'Joining…' : rejoining ? 'Rejoin interview' : 'Join interview'}
             </button>
-            {mode !== 'dropped' && (
-              <button className="big" onClick={() => void toggleCamera()}>{camOn ? 'Camera on' : 'Turn on camera'}</button>
-            )}
+          </div>
+        </div>
+      </div>
+    ) : confirmingEnd && mode === 'live' ? (
+      <div className="overlay" onClick={() => setConfirmingEnd(false)}>
+        <div className="join-card" role="dialog" aria-labelledby="end-title" onClick={(e) => e.stopPropagation()}>
+          <h2 id="end-title">End the interview now?</h2>
+          <p className="muted">
+            {REPORTS_ENABLED
+              ? 'Ren will say goodbye and you will get your report. You cannot continue this interview afterwards.'
+              : 'Ren will say goodbye. You cannot continue this interview afterwards.'}
+          </p>
+          <div className="row">
+            <button className="danger big" onClick={endEarly} autoFocus>End interview</button>
+            <button className="big" onClick={() => setConfirmingEnd(false)}>Keep going</button>
           </div>
         </div>
       </div>
@@ -519,11 +515,14 @@ export default function Interview({ sessionId }: { sessionId: string }) {
             </div>
           </div>
           <div className={`tile you ${youTalking && micOn ? 'talking' : ''}`}>
-            <video ref={camVideo} autoPlay muted playsInline className={camOn ? 'on' : ''} />
-            {!camOn && <div className="avatar you">You</div>}
+            <div className="avatar you">You</div>
+            {mode === 'live' && micOn && (
+              <div className="mic-meter" title="Your microphone level" aria-hidden="true">
+                <span style={{ transform: `scaleX(${Math.min(1, micLevel * 4)})` }} />
+              </div>
+            )}
             <div className="tile-name">
               You {mode === 'live' && !micOn && <span className="muted">· muted</span>}
-              {camError && <span className="muted"> · {camError}</span>}
             </div>
           </div>
 
@@ -591,10 +590,6 @@ export default function Interview({ sessionId }: { sessionId: string }) {
             title={micOn ? 'Mute' : 'Unmute'} aria-label="Microphone">
             {micOn ? <MicIcon /> : <MicOffIcon />}
           </button>
-          <button className={`round ${camOn ? '' : 'off'}`} onClick={() => void toggleCamera()}
-            title={camOn ? 'Turn camera off' : 'Turn camera on (only you see it)'} aria-label="Camera">
-            {camOn ? <CamIcon /> : <CamOffIcon />}
-          </button>
           <button className={`round ${captions ? 'active' : ''}`} onClick={() => togglePanel('captions')}
             title="Captions" aria-label="Captions">
             <CaptionsIcon />
@@ -608,7 +603,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
             <ChatIcon />
           </button>
           {mode !== 'ended' && (
-            <button className="hangup" onClick={endEarly} disabled={ending} title="End the interview" aria-label="End interview">
+            <button className="hangup" onClick={() => (mode === 'live' ? setConfirmingEnd(true) : endEarly())} disabled={ending} title="End the interview" aria-label="End interview">
               <HangUpIcon /> End
             </button>
           )}

@@ -185,6 +185,54 @@ def test_tracker_records_state_after_rens_reply(client, monkeypatch):
         assert json.loads(db.get(Message, message_id).meta_json)["note"] == "asked about duplicates"
 
 
+def test_hint_pacing_in_turn_context():
+    """Ren sees the hints she gave and is held back from giving the next one too soon."""
+    from app.interviewer import HintState, hint_lines
+
+    assert "none" in hint_lines(HintState([], 0), 300)[0]
+    soon = hint_lines(HintState([(1, 380)], 3), 400)
+    assert "level 1 at 06:20" in soon[0] and "Too soon" in soon[1]
+    few_tries = hint_lines(HintState([(1, 380)], 1), 600)
+    assert "Too soon" in few_tries[1]
+    allowed = hint_lines(HintState([(1, 380)], 2), 600)
+    assert "may give level 2" in allowed[1]
+    assert "All hint levels are used" in hint_lines(HintState([(1, 100), (3, 380)], 5), 900)[1]
+
+
+def test_hints_come_from_tracked_replies(client):
+    """Hint history is read from the tracker's records; the follow-up's hints do not count."""
+    import json
+
+    from app import voice
+    from app.models import InterviewSession
+    from app.problems import get_problem
+
+    sid = new_session(client)
+    with Session(db_module.engine) as db:
+        s = db.get(InterviewSession, sid)
+        s.phase = "approach"
+        db.add(s)
+        db.commit()
+    call = voice.InterviewCall(sid, get_problem("best-time-to-buy-sell-stock"), connection=None)
+    call._save("candidate", "user", "no idea")
+    call._save("ai", "assistant", "Think about the lowest price so far.", meta={"hint_level_given": 1})
+    call._save("candidate", "user", "still not sure")
+    call._save("ai", "assistant", "What would you track?", meta={"hint_level_given": 0})
+    with Session(db_module.engine) as db:
+        hints = call._hints(db)
+    assert [level for level, _ in hints.given] == [1] and hints.tries_since_last == 1
+
+    with Session(db_module.engine) as db:
+        s = db.get(InterviewSession, sid)
+        s.phase = "follow_up"
+        db.add(s)
+        db.commit()
+    call._save("ai", "assistant", "Try greedy.", meta={"hint_level_given": 2})
+    with Session(db_module.engine) as db:
+        assert [level for level, _ in call._hints(db).given] == [1]
+    assert "hints given" not in call._turn_text("message", "ok")  # not shown after the main problem
+
+
 def test_first_clause_is_spoken_early():
     """Ren's voice starts on her first clause; later text is cut at sentence ends."""
     import asyncio
@@ -205,3 +253,53 @@ def test_first_clause_is_spoken_early():
     assert asyncio.run(pieces(["Good question. The array, as given, is never empty."])) == [
         "Good question.", "The array, as given, is never empty.",
     ]
+
+
+def test_silence_check_ins_stop_and_idle_call_closes(client, monkeypatch):
+    """Ren stops checking in after a few unanswered check-ins, and closes a call nobody is on."""
+    import asyncio
+    import time
+
+    from app import voice
+    from app.config import settings
+    from app.interviewer import build_turn_text
+    from app.models import InterviewSession
+    from app.problems import get_problem
+
+    sid = new_session(client)
+    call = voice.InterviewCall(sid, get_problem("best-time-to-buy-sell-stock"), connection=None)
+    sent: list[tuple[str, str]] = []
+
+    async def fake_send(event, text=""):
+        sent.append((event, text))
+        call.ending = event == "idle"  # as the real send_event does
+
+    async def one_tick(_secs):
+        call.finished = len(sent) > 0 or getattr(call, "_ticks", 0) > 0
+        call._ticks = getattr(call, "_ticks", 0) + 1
+
+    monkeypatch.setattr(call, "send_event", fake_send)
+    monkeypatch.setattr(voice.asyncio, "sleep", one_tick)
+
+    def tick():
+        call.finished, call._ticks = False, 0
+        asyncio.run(call._watch())
+
+    now = time.monotonic()
+    call.last_activity = call.last_candidate = now - 70  # a minute of silence: check in
+    tick()
+    assert sent == [("silence", "70 seconds")]
+
+    sent.clear()
+    call.silence_checks = settings.max_silence_checks
+    call.last_activity = now - 400  # long silence, but the check-ins are used up
+    tick()
+    assert sent == []
+
+    call.last_candidate = now - settings.idle_end_seconds - 5  # nobody there for 10 minutes
+    tick()
+    assert sent == [("idle", "10 minutes")]
+
+    with Session(db_module.engine) as db:
+        s = db.get(InterviewSession, sid)
+        assert "stepped away" in build_turn_text(s, "idle", "10 minutes", None)
