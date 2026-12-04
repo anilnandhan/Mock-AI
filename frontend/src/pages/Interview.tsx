@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { navigate } from '../App'
 import { api, callEndpoint, callProblem, formatClock, type CallState, type SessionData } from '../lib/api'
 import { dlog, setDebugSession } from '../lib/debug'
-import { REPORTS_ENABLED } from '../lib/features'
+import { REPORTS_ENABLED, TYPING_ENABLED } from '../lib/features'
 import {
   CaptionsIcon, ChatIcon, DocIcon, HangUpIcon, MicIcon, MicOffIcon,
 } from '../components/Icons'
@@ -17,6 +17,9 @@ import {
  *
  *   ready ──Join──► connecting ──► live ──Ren says goodbye──► ended
  *                                   └──connection lost──► dropped ──Rejoin──► connecting
+ *
+ * After the interview's goodbye the call stays live for the mentor debrief (`debrief`):
+ * Ren talks with the candidate about how it went, then hangs up.
  */
 type Mode = 'loading' | 'ready' | 'connecting' | 'live' | 'dropped' | 'ended'
 
@@ -87,6 +90,13 @@ export default function Interview({ sessionId }: { sessionId: string }) {
   const [interim, setInterim] = useState('')
   const [typed, setTyped] = useState('')
   const [ending, setEnding] = useState(false)
+  // The interview is over and Ren is mentoring the candidate (the call is still live).
+  const [debrief, setDebrief] = useState(false)
+  // After the goodbye: talk it through with Ren, or read the report.
+  const [choosing, setChoosing] = useState(false)
+  const toReport = useRef(false)
+  const choiceOffered = useRef(false)
+  const debriefRef = useRef(false)
   // The "End the interview?" panel (in the page, not a browser pop-up, which some
   // browsers block or never show).
   const [confirmingEnd, setConfirmingEnd] = useState(false)
@@ -129,6 +139,8 @@ export default function Interview({ sessionId }: { sessionId: string }) {
         startedAt.current = Date.now() - s.elapsed_seconds * 1000
         setMessages(s.transcript.map((t) => ({ role: t.kind, text: t.text })))
         endedRef.current = s.status === 'ended'
+        debriefRef.current = s.status === 'debrief'
+        setDebrief(s.status === 'debrief')
         setMode(s.status === 'ended' ? 'ended' : 'ready')
       })
       .catch((e) => {
@@ -191,15 +203,29 @@ export default function Interview({ sessionId }: { sessionId: string }) {
     const msg = data as { type?: string } & Partial<CallState>
     if (msg.type === 'state') {
       if (msg.phase) setPhase(msg.phase)
+      if (msg.status === 'debrief' && !debriefRef.current) {
+        dlog('call: debrief starts')
+        debriefRef.current = true
+        renTurnOpen.current = false // Ren's debrief opening gets its own bubble, not glued to the goodbye
+        setDebrief(true)
+        setEnding(false)
+      }
       dlog('call: state', { phase: msg.phase, status: msg.status })
+    } else if (msg.type === 'choose_feedback') {
+      dlog('call: choose debrief or report')
+      choiceOffered.current = true
+      setEnding(false)
+      setChoosing(true)
     } else if (msg.type === 'ended') {
       dlog('call: interview over')
       endedRef.current = true
       setEnding(false)
+      setChoosing(false)
       setMode('ended')
       void client.current?.disconnect()
+      if (toReport.current && REPORTS_ENABLED) navigate(`/report/${sessionId}`)
     }
-  }, [])
+  }, [sessionId])
 
   const sendCode = useCallback(() => {
     if (codeTimer.current !== null) window.clearTimeout(codeTimer.current)
@@ -290,6 +316,13 @@ export default function Interview({ sessionId }: { sessionId: string }) {
     dlog('typed message sent', { chars: text.length })
   }
 
+  function chooseFeedback(choice: 'debrief' | 'report') {
+    dlog('feedback choice', { choice })
+    setChoosing(false)
+    toReport.current = choice === 'report'
+    client.current?.sendClientMessage('feedback', { choice })
+  }
+
   function endEarly() {
     setConfirmingEnd(false)
     if (mode !== 'live') {
@@ -299,10 +332,12 @@ export default function Interview({ sessionId }: { sessionId: string }) {
     setEnding(true)
     sendCode()
     client.current?.sendClientMessage('end')
-    dlog('candidate ended the interview')
-    // If Ren's goodbye never arrives, hang up anyway.
+    const inDebrief = debriefRef.current
+    dlog(inDebrief ? 'candidate finished the debrief' : 'candidate ended the interview')
+    // If Ren's goodbye never arrives, hang up anyway (after the interview's goodbye,
+    // the feedback choice or the debrief starting counts as arriving).
     window.setTimeout(() => {
-      if (endedRef.current) return
+      if (endedRef.current || (!inDebrief && (debriefRef.current || choiceOffered.current))) return
       dlog('no goodbye from Ren; hanging up', undefined, 'warn')
       endedRef.current = true
       setMode('ended')
@@ -357,9 +392,14 @@ export default function Interview({ sessionId }: { sessionId: string }) {
     <div className={`status ${mode}`}>
       {mode === 'connecting' && 'Connecting to Ren…'}
       {mode === 'live' && micError && <span className="mic-error">{micError}</span>}
-      {mode === 'live' && !micError && ending && 'Ending the interview…'}
+      {mode === 'live' && !micError && ending && (debrief ? 'Finishing the debrief…' : 'Ending the interview…')}
       {mode === 'live' && !micError && !ending && !micOn && 'You are muted. Unmute to talk, or type in the transcript panel.'}
-      {mode === 'live' && !micError && !ending && micOn && (
+      {mode === 'live' && !micError && !ending && micOn && debrief && (
+        <>
+          <span className="rec-dot" /> Debrief: Ren is your mentor now. Ask anything about how it went.
+        </>
+      )}
+      {mode === 'live' && !micError && !ending && micOn && !debrief && (
         <>
           <span className="rec-dot" /> Just talk. Ren waits while you think, and you can talk over her.
         </>
@@ -378,7 +418,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
             </>
           ) : (
             <>
-              <h2>{rejoining ? 'Rejoin the interview?' : 'Ready to join?'}</h2>
+              <h2>{debrief ? 'Rejoin the debrief?' : rejoining ? 'Rejoin the interview?' : 'Ready to join?'}</h2>
               <p className="muted">Ren, your interviewer, will talk with you like a real interview.</p>
               <ul>
                 <li>Just talk. Pause to think as long as you need; Ren waits until you have finished.</li>
@@ -391,8 +431,27 @@ export default function Interview({ sessionId }: { sessionId: string }) {
           {error && <p className="notice error small">{error}</p>}
           <div className="row">
             <button className="primary big" disabled={mode === 'connecting'} onClick={() => void join()}>
-              {mode === 'connecting' ? 'Joining…' : rejoining ? 'Rejoin interview' : 'Join interview'}
+              {mode === 'connecting' ? 'Joining…' : debrief ? 'Rejoin debrief' : rejoining ? 'Rejoin interview' : 'Join interview'}
             </button>
+          </div>
+        </div>
+      </div>
+    ) : choosing && mode === 'live' ? (
+      <div className="overlay">
+        <div className="join-card" role="dialog" aria-labelledby="choice-title">
+          <h2 id="choice-title">Nice work finishing the mock</h2>
+          <p className="muted">How would you like your feedback?</p>
+          <div className="choice-buttons">
+            <button className="primary big" onClick={() => chooseFeedback('debrief')} autoFocus>
+              Talk it through with Ren
+              <span>She'll go through what went well, what to improve and suggestions. Ask anything as you go.</span>
+            </button>
+            {REPORTS_ENABLED && (
+              <button className="big" onClick={() => chooseFeedback('report')}>
+                Read the report
+                <span>The same feedback in writing, with scores. Ready in about a minute.</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -401,9 +460,8 @@ export default function Interview({ sessionId }: { sessionId: string }) {
         <div className="join-card" role="dialog" aria-labelledby="end-title" onClick={(e) => e.stopPropagation()}>
           <h2 id="end-title">End the interview now?</h2>
           <p className="muted">
-            {REPORTS_ENABLED
-              ? 'Ren will say goodbye and you will get your report. You cannot continue this interview afterwards.'
-              : 'Ren will say goodbye. You cannot continue this interview afterwards.'}
+            Ren will say goodbye, then you can talk through your feedback with her
+            {REPORTS_ENABLED && ' or read the written report'}. You cannot continue this interview afterwards.
           </p>
           <div className="row">
             <button className="danger big" onClick={endEarly} autoFocus>End interview</button>
@@ -438,10 +496,11 @@ export default function Interview({ sessionId }: { sessionId: string }) {
         <div className="title">{p.title}</div>
         <div className="phases">
           {Object.entries(PHASE_LABELS).map(([key, label]) => (
-            <span key={key} className={`phase ${key === phase ? 'current' : ''}`}>{label}</span>
+            <span key={key} className={`phase ${key === phase && !debrief ? 'current' : ''}`}>{label}</span>
           ))}
+          {debrief && <span className="phase current">Debrief</span>}
         </div>
-        <div className={`clock ${remaining < 300 ? 'warn' : ''}`}>{formatClock(remaining)}</div>
+        <div className={`clock ${remaining < 300 && !debrief ? 'warn' : ''}`}>{debrief ? 'Debrief' : formatClock(remaining)}</div>
       </header>
 
       <main className={`stage ${showProblem ? 'with-problem' : ''}`}>
@@ -499,7 +558,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
                 minimap: { enabled: false },
                 scrollBeyondLastLine: false,
                 tabSize: 4,
-                readOnly: mode === 'ended',
+                readOnly: mode === 'ended' || debrief,
               }}
             />
             {overlay}
@@ -510,7 +569,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
           <div className={`tile ren ${renTalking ? 'talking' : ''}`}>
             <div className="avatar">R</div>
             <div className="tile-name">
-              Ren <span className="muted">· interviewer</span>
+              Ren <span className="muted">· {debrief ? 'mentor' : 'interviewer'}</span>
               {mode === 'connecting' && <span className="tile-state">joining…</span>}
             </div>
           </div>
@@ -548,7 +607,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
                 )}
                 <div ref={chatEnd} />
               </div>
-              {mode === 'live' && (
+              {mode === 'live' && TYPING_ENABLED && (
                 <div className="composer-row">
                   <textarea
                     value={typed}
@@ -602,7 +661,12 @@ export default function Interview({ sessionId }: { sessionId: string }) {
             title="Transcript and typing" aria-label="Transcript">
             <ChatIcon />
           </button>
-          {mode !== 'ended' && (
+          {mode !== 'ended' && debrief && (
+            <button className="hangup" onClick={endEarly} disabled={ending} title="Finish the debrief" aria-label="Finish debrief">
+              <HangUpIcon /> Finish debrief
+            </button>
+          )}
+          {mode !== 'ended' && !debrief && (
             <button className="hangup" onClick={() => (mode === 'live' ? setConfirmingEnd(true) : endEarly())} disabled={ending} title="End the interview" aria-label="End interview">
               <HangUpIcon /> End
             </button>

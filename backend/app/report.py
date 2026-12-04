@@ -1,7 +1,9 @@
 """End-of-interview grading with the report model."""
 
+import asyncio
 import json
 import logging
+from collections import defaultdict
 
 from sqlmodel import Session, select
 
@@ -18,12 +20,19 @@ class ReportError(Exception):
     pass
 
 
-def build_report_input(session: InterviewSession, problem: Problem, rows: list[Message]) -> str:
+# Debrief bookkeeping rows: not part of what was said.
+DEBRIEF_EVENTS = ("[debrief]", "[debrief_notes]")
+
+
+def interview_record(session: InterviewSession, problem: Problem, rows: list[Message]) -> str:
+    """Everything known about one interview, for the report and the debrief notes."""
+    interview = [m for m in rows if m.phase != "debrief"]
+    debrief = [m for m in rows if m.phase == "debrief" and m.kind in ("candidate", "ai") and m.display_text]
     transcript_lines: list[str] = []
     final_code = problem.starter_code
     snapshots: list[tuple[int, str]] = []
     notes: list[str] = []
-    for m in rows:
+    for m in interview:
         t = fmt_mmss(m.elapsed_seconds)
         if m.kind == "ai":
             if m.display_text:
@@ -35,7 +44,7 @@ def build_report_input(session: InterviewSession, problem: Problem, rows: list[M
                 notes.append(f"[{t}] {meta['note']}")
         elif m.kind == "candidate":
             transcript_lines.append(f"[{t}] Candidate: {m.display_text or '(silence)'}")
-        else:
+        elif m.display_text not in DEBRIEF_EVENTS:
             transcript_lines.append(f"[{t}] (event: {m.display_text.strip('[]')})")
         if m.code_snapshot is not None and (not snapshots or snapshots[-1][1] != m.code_snapshot):
             snapshots.append((m.elapsed_seconds, m.code_snapshot))
@@ -55,13 +64,13 @@ def build_report_input(session: InterviewSession, problem: Problem, rows: list[M
         "tricky_cases": [c.model_dump() for c in problem.tricky_cases],
         "common_mistakes": problem.common_mistakes,
     }
-    return f"""<problem>
+    record = f"""<problem>
 {json.dumps(private, indent=2)}
 </problem>
 
 <interview_facts>
-duration: {fmt_mmss(rows[-1].elapsed_seconds if rows else 0)}
-phase reached: {session.phase}
+duration: {fmt_mmss(interview[-1].elapsed_seconds if interview else 0)}
+phase reached: {next((m.phase for m in reversed(interview)), session.phase)}
 highest hint level given: {session.hint_level_max}
 </interview_facts>
 
@@ -79,15 +88,42 @@ highest hint level given: {session.hint_level_max}
 
 <final_code>
 {final_code}
-</final_code>
+</final_code>"""
+    if debrief:
+        who = {"ai": "Ren", "candidate": "Candidate"}
+        talk = "\n".join(f"[{fmt_mmss(m.elapsed_seconds)}] {who[m.kind]}: {m.display_text}" for m in debrief)
+        record += f"""
 
-Trace the final code on every tricky case, then write the evaluation."""
+<debrief_conversation>
+(After the interview, Ren talked with the candidate as a mentor. Not part of the evaluation, but their questions show what they want to improve.)
+{talk}
+</debrief_conversation>"""
+    return record
+
+
+def build_report_input(session: InterviewSession, problem: Problem, rows: list[Message]) -> str:
+    return interview_record(session, problem, rows) + "\n\nTrace the final code on the tricky cases, then write the feedback report."
+
+
+# One report per session: a second request while one is being written waits for it
+# instead of paying for another (the page can ask twice, e.g. React's dev double-render).
+_writing: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 async def generate_report(db: Session, session: InterviewSession, problem: Problem) -> dict:
+    async with _writing[session.id]:
+        return await _generate_report(db, session, problem)
+
+
+async def _generate_report(db: Session, session: InterviewSession, problem: Problem) -> dict:
+    db.expire_all()  # see a report another request saved while this one waited
     existing = db.get(Report, session.id)
     if existing:
-        return json.loads(existing.data_json)
+        data = json.loads(existing.data_json)
+        if "did_well" in data:
+            return data
+        db.delete(existing)  # made in an older format: write it again in the current one
+        db.commit()
 
     rows = list(db.exec(select(Message).where(Message.session_id == session.id).order_by(Message.id)).all())
     if not any(m.kind == "candidate" for m in rows):

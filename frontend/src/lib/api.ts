@@ -23,7 +23,7 @@ export type SessionData = {
   id: string
   problem: Problem
   phase: string
-  status: 'active' | 'ended'
+  status: 'active' | 'debrief' | 'ended'
   hint_level_max: number
   elapsed_seconds: number
   interview_minutes: number
@@ -36,7 +36,7 @@ export type SessionData = {
 export type CallState = {
   phase: string
   hint_level_max: number
-  status: 'active' | 'ended'
+  status: 'active' | 'debrief' | 'ended'
 }
 
 export type ScoreArea =
@@ -47,20 +47,18 @@ export type ScoreArea =
   | 'testing'
   | 'communication'
 
+export type Verdict = 'below_bar' | 'close' | 'at_bar'
+
+/** One thing the candidate did well, or one to improve, tied to a moment. */
+export type ReportPoint = { time: string; title: string; detail: string }
+
 export type ReportData = {
-  verdict: 'strong_hire' | 'hire' | 'lean_no_hire' | 'no_hire'
-  summary: string
-  scores: { area: ScoreArea; score: 1 | 2 | 3 | 4; evidence: string; how_to_improve: string }[]
-  code_review: {
-    is_correct: boolean
-    time_complexity: string
-    space_complexity: string
-    traced_cases: { input: string; expected: string; candidate_result: string; passes: boolean }[]
-    issues: string[]
-  }
-  strengths: string[]
-  top_improvements: string[]
-  strong_candidate_would: string
+  verdict: Verdict
+  verdict_line: string
+  did_well: ReportPoint[]
+  improve: ReportPoint[]
+  scores: { area: ScoreArea; score: 1 | 2 | 3 | 4; reason: string }[]
+  suggestions: { kind: 'habit' | 'practice'; lead: string; text: string }[]
 }
 
 async function json<T>(res: Response): Promise<T> {

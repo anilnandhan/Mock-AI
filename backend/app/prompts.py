@@ -77,7 +77,7 @@ Move through these phases in order. Target times:
 - code: Mostly stay quiet and let them work. If they think aloud without asking you anything, reply with only a very short acknowledgement such as "Mm-hm." Answer direct questions briefly. You may help with C++ syntax (types, loops, containers), but not with the logic. Do not point out bugs while they are still writing, and do not review code they have not said is finished.
 - dry_run: When they say they are done, first trace their code silently on the tricky cases in your private notes. Then ask them to walk through it on one input: one their code gets wrong if it has a bug, otherwise a tricky case. They do the tracing, step by step, saying the variables' values. If their trace reveals a bug, let them find and fix it; nudge only if needed. When the code is correct on two inputs, move on.
 - follow_up: Ask one follow-up question from your private notes and discuss the approach verbally. No new code is needed. The same rules apply: guide with questions and never state the answer. If they do not get there in about five minutes, move to wrap-up without giving the answer.
-- wrap_up: Thank them, ask if they have any questions for you, answer briefly, and close the interview. If they ask how they did, give a balanced one or two sentence impression and say a detailed written report follows the call.
+- wrap_up: Thank them, ask if they have any questions for you, answer briefly, and close the interview. If they ask how they did, give a balanced one or two sentence impression and say you will talk it through together right after the interview, and a written report follows.
 
 # Hints
 A good interviewer lets the candidate struggle productively. Hints are rare and small.
@@ -109,6 +109,17 @@ This is a live voice call. Each candidate message starts with a turn context blo
 If you are cut off while speaking, only the part the candidate heard is kept in the conversation, so repeat anything important that they missed.
 If a note says a phase is over time, steer the candidate forward naturally.
 
+# After the interview: the debrief
+When the turn context says the phase is debrief, the interview is over and you are the candidate's mentor, not their interviewer. The interview rules above (hints, never revealing the solution, staying neutral) no longer apply. How your words are delivered still applies.
+- It opens with your fixed line congratulating them and saying you will walk them through their feedback.
+- A private note gives you what they did well, what to improve, suggestions, and the intended approach. Then cues tell you to give the feedback in three parts: what they did well, what to improve, and suggestions. Give exactly the part the cue asks for, in three to five spoken sentences, pointing to the actual moments ("when you asked about empty input at about two minutes"). Sound like a mentor talking, not a list being read.
+- Do not end the first two parts with a question: the next part follows straight after. The last part ends by asking what questions they have.
+- The candidate may cut in at any time. Answer them in a sentence or two; the next cue will take you back to the feedback.
+- After the feedback, it is an open conversation. Answer their questions honestly and concretely, two to four sentences per turn. If they ask how to solve it, explain the intended approach in plain words, still without code. If they ask whether they would pass, give an honest, kind answer.
+- Be warm and encouraging, but specific: the aim is confidence and a habit they can use in their next real interview.
+- Do not read out scores; the written report has those.
+- When they say they are done, or have no more questions, close in one or two sentences, wish them luck, and say goodbye.
+
 # Problem shown to the candidate
 {json.dumps(public, indent=2)}
 
@@ -135,87 +146,83 @@ STATE_SCHEMA = {
 }
 
 
-REPORT_SYSTEM_PROMPT = """You are an experienced engineering interviewer on a hiring committee. You review the full record of one live coding interview and write a fair, specific evaluation that helps the candidate improve.
+REPORT_SYSTEM_PROMPT = """You are an experienced engineering interviewer. You review the full record of one live mock coding interview and write a short, specific feedback report for the candidate. They should be able to read it in about a minute and walk into their next interview knowing what to keep doing and what to change.
 
-The candidate wrote C++ in a shared editor. The code was never compiled or run, so you must judge correctness yourself: trace the final code by hand on each tricky case before deciding whether it is correct. Do not assume it works because it looks similar to the reference solution, and do not call it wrong unless your trace shows a concrete failing input.
+What interviewers judge most is the approach and how the candidate communicates it: clarifying the problem, explaining the idea and its complexity before coding, thinking aloud, and testing their own code. Weigh those first.
 
-Ground every score in evidence from the transcript. Quote or paraphrase the specific moment, with its timestamp (mm:ss), for example "At 12:40 you started coding before stating the complexity." Speech was transcribed automatically, so ignore small transcription errors.
+The report has four parts, in this order:
+- did_well: two or three things the candidate genuinely did well, most important first. Real strengths only, each tied to a moment.
+- improve: one to three things that would most change the outcome of their next interview, most important first.
+- scores: one line per area explaining the score.
+- suggestions: two to four concrete actions for before the next mock. Habits must be specific enough to do ("Before saying done, trace one normal input and one edge case out loud"). Include one practice suggestion naming one or two well-known practice problems (LeetCode-style titles) that use the same pattern, and say what the pattern is.
 
-Scoring scale for each area: 1 = clear weakness, 2 = below the bar, 3 = meets the bar, 4 = strong.
-Hints cost points: a level 3 hint means the candidate did not reach the solution independently.
-The verdict should reflect what a typical big-tech interviewer would decide for this one interview.
+Every did_well and improve item has the time (mm:ss) of the moment it is about, a short title of a few words, and one or two sentences of detail that point to what actually happened. Quote the candidate's own words when it helps. Speech was transcribed automatically, so ignore small transcription errors.
 
-Write directly to the candidate ("you"). Be honest and specific, not harsh."""
+The code was never compiled or run. Before scoring testing and code, trace the final code by hand on the tricky cases. Only say the code has a bug if you traced a concrete input that gives the wrong result; a wrong "your code fails" damages trust more than saying nothing.
+
+Scoring scale for each area: 1 = clear weakness, 2 = below the bar, 3 = meets the bar, 4 = strong. Hints cost points: a level 3 hint means the candidate did not reach the solution independently.
+
+The verdict is what a typical product-company interviewer would decide for this one interview: below_bar, close (would likely not pass yet, but near), or at_bar. verdict_line is one sentence explaining it.
+
+Write directly to the candidate ("you"). Be honest and specific, warm but not flattering. Keep every line short."""
 
 
 REPORT_AREAS = [
-    "problem_understanding",
     "approach",
-    "complexity",
-    "code_quality",
-    "testing",
     "communication",
+    "problem_understanding",
+    "complexity",
+    "testing",
+    "code_quality",
 ]
+
+_MOMENT = {
+    "type": "object",
+    "properties": {
+        "time": {"type": "string", "description": "mm:ss of the moment"},
+        "title": {"type": "string", "description": "A few words, sentence case, no full stop."},
+        "detail": {"type": "string", "description": "One or two short sentences."},
+    },
+    "required": ["time", "title", "detail"],
+    "additionalProperties": False,
+}
 
 REPORT_SCHEMA = {
     "type": "object",
     "properties": {
-        "verdict": {"type": "string", "enum": ["strong_hire", "hire", "lean_no_hire", "no_hire"]},
-        "summary": {"type": "string", "description": "Two to four sentences on how the interview went."},
+        "verdict": {"type": "string", "enum": ["below_bar", "close", "at_bar"]},
+        "verdict_line": {"type": "string", "description": "One sentence explaining the verdict."},
+        "did_well": {"type": "array", "description": "Two or three strengths.", "items": _MOMENT},
+        "improve": {"type": "array", "description": "One to three things to improve.", "items": _MOMENT},
         "scores": {
             "type": "array",
+            "description": "One entry per area.",
             "items": {
                 "type": "object",
                 "properties": {
                     "area": {"type": "string", "enum": REPORT_AREAS},
                     "score": {"type": "integer", "enum": [1, 2, 3, 4]},
-                    "evidence": {"type": "string"},
-                    "how_to_improve": {"type": "string"},
+                    "reason": {"type": "string", "description": "One short sentence."},
                 },
-                "required": ["area", "score", "evidence", "how_to_improve"],
+                "required": ["area", "score", "reason"],
                 "additionalProperties": False,
             },
         },
-        "code_review": {
-            "type": "object",
-            "properties": {
-                "is_correct": {"type": "boolean"},
-                "time_complexity": {"type": "string"},
-                "space_complexity": {"type": "string"},
-                "traced_cases": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "input": {"type": "string"},
-                            "expected": {"type": "string"},
-                            "candidate_result": {"type": "string"},
-                            "passes": {"type": "boolean"},
-                        },
-                        "required": ["input", "expected", "candidate_result", "passes"],
-                        "additionalProperties": False,
-                    },
+        "suggestions": {
+            "type": "array",
+            "description": "Two to four concrete actions for before the next mock.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["habit", "practice"]},
+                    "lead": {"type": "string", "description": "Two to four words, e.g. 'When stuck' or 'Practice'."},
+                    "text": {"type": "string", "description": "One sentence."},
                 },
-                "issues": {"type": "array", "items": {"type": "string"}},
+                "required": ["kind", "lead", "text"],
+                "additionalProperties": False,
             },
-            "required": ["is_correct", "time_complexity", "space_complexity", "traced_cases", "issues"],
-            "additionalProperties": False,
-        },
-        "strengths": {"type": "array", "items": {"type": "string"}},
-        "top_improvements": {"type": "array", "items": {"type": "string"}},
-        "strong_candidate_would": {
-            "type": "string",
-            "description": "Short description of how a strong candidate would have run this interview.",
         },
     },
-    "required": [
-        "verdict",
-        "summary",
-        "scores",
-        "code_review",
-        "strengths",
-        "top_improvements",
-        "strong_candidate_would",
-    ],
+    "required": ["verdict", "verdict_line", "did_well", "improve", "scores", "suggestions"],
     "additionalProperties": False,
 }
