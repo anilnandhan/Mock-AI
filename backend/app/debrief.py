@@ -115,7 +115,10 @@ def feedback_text(part: str, resumed: bool = False) -> str:
     n = FEEDBACK_PARTS.index(part) + 1
     text = f"(Feedback, part {n} of {len(FEEDBACK_PARTS)}: {_PART_TEXT[part]}.)"
     if resumed:
-        text += " (You were cut off during this part. If they asked something, answer it in a sentence or two first, then finish this part without repeating what they already heard.)"
+        text += (
+            " (They cut you off during this part. Answer what they said in a sentence or two, then finish this "
+            "part in the same reply without repeating what they already heard.)"
+        )
     else:
         text += " (If they just asked something, answer it in a sentence or two first.)"
     return text

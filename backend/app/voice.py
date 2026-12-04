@@ -415,7 +415,17 @@ class InterviewCall:
         text = last["content"]
         if text.startswith(TURN_CONTEXT_TAG) or text.startswith("("):
             return  # already annotated, or a system note
-        last["content"] = self._turn_text("message", text)
+        last["content"] = self._with_resume(self._turn_text("message", text))
+
+    def _with_resume(self, content: str) -> str:
+        """If they cut Ren off mid-feedback, she answers them and finishes that part in the same reply."""
+        part = self.resumed_part
+        if not self.in_debrief or not part or self.feedback_part or not self.feedback_left or self.feedback_left[0] != part:
+            return content
+        self.feedback_left.pop(0)
+        self.feedback_part, self.resumed_part = part, None
+        log.info("[%s] feedback: %s (resumed after their question)", self.sid, part)
+        return content + "\n" + debrief.feedback_text(part, resumed=True)
 
     def _hints(self, db: Session) -> HintState:
         """The hints Ren has given (from the tracker's records) and the candidate's turns since."""
@@ -476,6 +486,8 @@ class InterviewCall:
             # Like talking over her: Ren stops, and only what was heard is kept.
             await self.task.rtvi.interrupt_bot()
         content = self._turn_text(event, text)
+        if event == "typed":
+            content = self._with_resume(content)
         if event == "start":
             parts = greeting(self.problem)
             self.greeting_left, self.greeting_said = len(parts), []

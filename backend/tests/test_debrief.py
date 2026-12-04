@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame, TTSSpeakFrame
+from pipecat.processors.aggregators.llm_context import LLMContext
 from sqlmodel import Session
 
 from app import db as db_module
@@ -147,7 +148,7 @@ def test_debrief_gives_feedback_part_by_part_then_finish_hangs_up(client, monkey
     assert isinstance(call.task.frames[-1], EndFrame)
 
 
-def test_cutting_in_during_feedback_answers_first_then_finishes_that_part(client, monkeypatch):  # noqa: F811
+def test_cutting_in_during_feedback_answers_and_finishes_that_part_in_one_reply(client, monkeypatch):  # noqa: F811
     call = make_call(client, monkeypatch)
     monkeypatch.setattr(debrief, "assess", lambda *a: _notes())
     call._save("candidate", "user", "hello")
@@ -164,12 +165,18 @@ def test_cutting_in_during_feedback_answers_first_then_finishes_that_part(client
         assert call._after_reply("You clarified", interrupted=True) == "feedback"
         assert call.feedback_left[0] == "did_well" and call.feedback_part is None
         call.candidate_talking = False
-        # Ren answers their question; then she finishes the part she was cut off in.
-        assert call._after_reply("Good question: yes.", interrupted=False) == "feedback"
+        # Their question arrives: Ren is told to answer it and finish the part in the same reply.
+        context = LLMContext(messages=[{"role": "user", "content": "Why does that matter?"}])
+        call.annotate_latest(context)
+        asked = context.get_messages()[-1]["content"]
+        assert "Why does that matter?" in asked and "part 1 of 3" in asked and "cut you off" in asked
+        assert call.feedback_part == "did_well" and call.feedback_left == ["improve", "suggestions"]
+        # After that reply she goes straight on to the next part, not the same one again.
+        assert call._after_reply("Good question. And to finish: ...", interrupted=False) == "feedback"
         for _ in range(5):
             await REAL_SLEEP(0)
-        last = cues(call.task.frames)[-1]
-        assert "part 1 of 3" in last and "cut off" in last
+        assert "part 2 of 3" in cues(call.task.frames)[-1]
+        assert sum("part 1 of 3" in c for c in cues(call.task.frames)) == 1
 
     asyncio.run(scenario())
 
