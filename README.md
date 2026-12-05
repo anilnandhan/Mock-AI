@@ -1,6 +1,6 @@
 # Mock-AI
 
-Practise a real coding interview out loud. Pick a DSA problem, and an AI interviewer ("Ren") runs a 45-minute interview with you by voice: clarifying questions, approach, coding, dry run, follow-up. Your C++ code is never run. Ren reads and traces it, like an interviewer reading a shared doc, and at the end you get your feedback: talked through with Ren, or as a short written report.
+Practise a real coding interview out loud. Pick a DSA problem, and an AI interviewer ("Ren") runs a 45-minute interview with you by voice: clarifying questions, approach, coding, dry run, follow-up. You code in C++, Java or Python, and your code is never run. Ren reads and traces it, like an interviewer reading a shared doc, and at the end you get your feedback: talked through with Ren, or as a short written report.
 
 See [docs/PLAN.md](docs/PLAN.md) for the full design.
 
@@ -69,7 +69,7 @@ cd frontend
 npm run dev
 ```
 
-Open http://localhost:5173, pick a problem, click **Join interview**, and allow the microphone. Headphones give the best results.
+Open http://localhost:5173, pick your language and a problem, and start. A quick check runs before every new mock: allow the microphone, say one sentence so the level bars show Ren can hear you, and play Ren's voice to check your speakers. Headphones or speakers both work. **Join interview** unlocks once your voice is heard. The 45-minute clock starts when Ren is ready, not during the check.
 
 To stop, press `Ctrl+C` in each terminal.
 
@@ -101,7 +101,7 @@ The interview is a live voice call run by [Pipecat](https://github.com/pipecat-a
 - **No typing to Ren.** The interview is spoken, like a real one. For testing without a microphone, set `VITE_ENABLE_TYPING=true` in `frontend/.env.local` to get a message box in the transcript panel (Ctrl/Cmd + Enter sends it).
 - **Mute** with the mic button. If you are silent and not typing for a minute, Ren checks in (then after 2 minutes, 4 minutes, and so on, so she doesn't nag). When the time is up, or you press **End**, Ren says goodbye to close the interview.
 - **Dropped connection or page reload**: click **Rejoin interview**; Ren gets the conversation and your code back and carries on.
-- The screen is laid out like a video call: the shared C++ editor in the middle, Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. There is no camera: your tile shows a mic level bar, so you can see Ren hears you.
+- The screen is laid out like a video call: the shared editor in the middle (in your language), Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. There is no camera; your tile lights up green while you talk.
 - **Your feedback.** After Ren's goodbye you choose how to get your feedback: **Talk it through with Ren** or **Read the report** (the report is picked if you don't choose within a minute).
 - **Debrief.** Ren becomes your mentor. She congratulates you, then goes through what you did well, what to improve, and suggestions, one part after another. Talk over her any time to ask something; she answers, then carries on. After that, ask anything (she can now explain the intended approach). A quick model call prepares her notes from the whole interview as soon as the interview ends (`backend/app/debrief.py`). Press **Finish debrief** any time; it also closes after 10 minutes, or 3 minutes of silence.
 - **Report.** Short enough to read in a minute: what you did well and what you can improve (each with the time it happened), scores with a one-line reason each, and suggestions for before your next mock. There's no transcript and no code walkthrough. Reports made in the older format are rewritten in this one when opened.

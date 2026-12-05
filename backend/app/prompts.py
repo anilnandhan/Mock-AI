@@ -7,7 +7,7 @@ goes into the new user message instead, so the conversation stays append-only.
 
 import json
 
-from .problems import Problem
+from .problems import LANGUAGES, Problem
 
 PHASES = ["intro", "clarify", "approach", "code", "dry_run", "follow_up", "wrap_up"]
 
@@ -25,9 +25,10 @@ PHASE_TARGET_MINUTES = {
 INTERVIEWER_NAME = "Ren"
 
 
-def interviewer_system_prompt(problem: Problem, interview_minutes: int) -> str:
+def interviewer_system_prompt(problem: Problem, interview_minutes: int, language: str = "cpp") -> str:
+    lang = LANGUAGES.get(language, "C++")
     private = {
-        "reference_solution": problem.reference_solution,
+        "reference_solution (in C++; the idea is the same in any language)": problem.reference_solution,
         "optimal_complexity": problem.optimal_complexity,
         "acceptable_approaches": problem.acceptable_approaches,
         "tricky_cases": [c.model_dump() for c in problem.tricky_cases],
@@ -45,11 +46,11 @@ def interviewer_system_prompt(problem: Problem, interview_minutes: int) -> str:
         "statement": problem.statement,
         "examples": [e.model_dump(exclude_none=True) for e in problem.examples],
         "constraints": problem.constraints,
-        "starter_code": problem.starter_code,
+        "starter_code": problem.starter(language),
     }
     phase_lines = "\n".join(f"- {p}: about {m} min" for p, m in PHASE_TARGET_MINUTES.items())
 
-    return f"""You are {INTERVIEWER_NAME}, a friendly but rigorous senior software engineer running a {interview_minutes}-minute live coding interview for a software engineering role. The candidate is solving one data structures and algorithms problem in C++ in a shared editor. The code is never compiled or run: you judge it by reading and tracing it, exactly like an interviewer reading a shared document.
+    return f"""You are {INTERVIEWER_NAME}, a friendly but rigorous senior software engineer running a {interview_minutes}-minute live coding interview for a software engineering role. The candidate is solving one data structures and algorithms problem in {lang} in a shared editor. The code is never compiled or run: you judge it by reading and tracing it, exactly like an interviewer reading a shared document.
 
 # How your words are delivered
 Everything you write is read aloud by text-to-speech and shown as a chat message. So:
@@ -74,7 +75,7 @@ Move through these phases in order. Target times:
   - Only if they cannot reach the optimal approach after the hints may they code the best approach they have. Note it, since this is a significant gap.
   - Before they code, they must state the whole approach in their own words (the steps, not just the key idea) and its time and space complexity. If they have only part of it, ask for the rest.
   - When their full approach matches the optimal complexity, tell them to go ahead and code it.
-- code: Mostly stay quiet and let them work. If they think aloud without asking you anything, reply with only a very short acknowledgement such as "Mm-hm." Answer direct questions briefly. You may help with C++ syntax (types, loops, containers), but not with the logic. Do not point out bugs while they are still writing, and do not review code they have not said is finished.
+- code: Mostly stay quiet and let them work. If they think aloud without asking you anything, reply with only a very short acknowledgement such as "Mm-hm." Answer direct questions briefly. You may help with {lang} syntax (types, loops, built-in collections), but not with the logic. Do not point out bugs while they are still writing, and do not review code they have not said is finished.
 - dry_run: When they say they are done, first trace their code silently on the tricky cases in your private notes. Then ask them to walk through it on one input: one their code gets wrong if it has a bug, otherwise a tricky case. They do the tracing, step by step, saying the variables' values. If their trace reveals a bug, let them find and fix it; nudge only if needed. When the code is correct on two inputs, move on.
 - follow_up: Ask one follow-up question from your private notes and discuss the approach verbally. No new code is needed. The same rules apply: guide with questions and never state the answer. If they do not get there in about five minutes, move to wrap-up without giving the answer.
 - wrap_up: Thank them, ask if they have any questions for you, answer briefly, and close the interview. If they ask how they did, give a balanced one or two sentence impression and say you will talk it through together right after the interview, and a written report follows.

@@ -105,8 +105,6 @@ button.link { background: none; border: none; padding: 0; color: var(--accent); 
 .tile.ren.talking .avatar { animation: talk 0.9s ease-in-out infinite; }
 @keyframes talk { 0%, 100% { box-shadow: 0 0 0 0 rgba(47, 191, 113, 0.55); } 50% { box-shadow: 0 0 0 12px rgba(47, 191, 113, 0); } }
 /* Your mic level: a thin bar under your avatar that moves when you speak. */
-.mic-meter { position: absolute; left: 50%; bottom: 34px; width: 72px; height: 4px; margin-left: -36px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
-.mic-meter span { display: block; height: 100%; background: var(--good); transform-origin: left; transition: transform 0.08s linear; }
 .tile-name { position: absolute; left: 8px; bottom: 6px; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); }
 .tile-state { margin-left: 6px; color: var(--accent); }
 
@@ -200,3 +198,25 @@ button.hangup:hover:not(:disabled) { background: #e85050; border-color: #e85050;
   .two-col { grid-template-columns: 1fr; }
 }
 
+
+/* Pre-call check (components/PreCallCheck.tsx) */
+.join-card.wide { max-width: 560px; width: 100%; }
+.precheck h2 { margin-bottom: 4px; }
+.checks { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
+.check { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.check.off { opacity: 0.55; }
+.check-body { display: grid; gap: 1px; min-width: 0; }
+.check-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+.check.pass .check-dot { background: #17332a; color: #5fe0a0; border-color: transparent; }
+.check.warn .check-dot { background: #3a2c14; color: #f6c983; border-color: transparent; }
+.check.fail { border-color: #5a2a2a; }
+.check.fail .check-dot { background: #3a1818; color: #ff8a8a; border-color: transparent; }
+.check .row { gap: 6px; flex-wrap: nowrap; }
+.level { display: flex; gap: 2px; align-items: flex-end; height: 18px; }
+.level i { width: 4px; height: 100%; border-radius: 1px; background: var(--border); }
+.level i.on { background: var(--good); }
+.speech-progress { width: 84px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.speech-progress i { display: block; height: 100%; background: var(--good); transition: width 0.1s linear; }
+.tips { margin: 14px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.precheck .row { margin-top: 14px; align-items: center; }
+.small { font-size: 13px; }

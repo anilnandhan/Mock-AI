@@ -3,9 +3,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .config import settings
+
+
+# Languages a candidate can interview in: id -> name. The ids match the editor's language modes.
+LANGUAGES = {"cpp": "C++", "java": "Java", "python": "Python"}
+Language = Literal["cpp", "java", "python"]
 
 
 class Example(BaseModel):
@@ -28,7 +33,7 @@ class Problem(BaseModel):
     statement: str
     examples: list[Example] = Field(min_length=1)
     constraints: list[str]
-    starter_code: str
+    starter_code: dict[Language, str]  # one per language in LANGUAGES
 
     # Private to the interviewer: never sent to the browser.
     reference_solution: str
@@ -40,6 +45,17 @@ class Problem(BaseModel):
     follow_ups: list[str] = Field(min_length=1)
     common_mistakes: list[str]
 
+    @field_validator("starter_code")
+    @classmethod
+    def _every_language(cls, v: dict[str, str]) -> dict[str, str]:
+        missing = set(LANGUAGES) - set(v)
+        if missing:
+            raise ValueError(f"starter_code is missing {', '.join(sorted(missing))}")
+        return v
+
+    def starter(self, language: str) -> str:
+        return self.starter_code.get(language) or self.starter_code["cpp"]
+
 
 class PublicProblem(BaseModel):
     id: str
@@ -49,7 +65,7 @@ class PublicProblem(BaseModel):
     statement: str
     examples: list[Example]
     constraints: list[str]
-    starter_code: str
+    starter_code: dict[Language, str]
 
 
 def to_public(p: Problem) -> PublicProblem:

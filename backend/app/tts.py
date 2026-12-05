@@ -5,8 +5,11 @@ the server starts. Each live call (voice.py) loads them into its own Kokoro voic
 Until the download finishes, calls are refused with a "voice is loading" message.
 """
 
+import io
 import logging
 import shutil
+import wave
+from functools import lru_cache
 import threading
 import time
 import urllib.request
@@ -83,3 +86,26 @@ def _fetch() -> None:
     except Exception:
         _state = "error"
         log.exception("voice: could not download the voice files; live calls are unavailable")
+
+
+# What Ren says in the pre-call check, so the candidate can hear her before joining.
+SAMPLE_TEXT = "Hi, I'm Ren. If you can hear me clearly, you're all set."
+
+
+@lru_cache(maxsize=1)
+def sample_wav() -> bytes:
+    """Ren saying SAMPLE_TEXT, as a WAV file (made once, then kept in memory)."""
+    import numpy as np
+    from kokoro_onnx import Kokoro
+
+    kokoro = Kokoro(str(model_path()), str(voices_path()))
+    lang = "en-gb" if settings.tts_voice.startswith("b") else "en-us"
+    samples, rate = kokoro.create(SAMPLE_TEXT, voice=settings.tts_voice, speed=settings.tts_speed, lang=lang)
+    pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()

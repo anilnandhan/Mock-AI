@@ -20,7 +20,11 @@
     "1 <= prices.length <= 10^5",
     "0 <= prices[i] <= 10^4"
   ],
-  "starter_code": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int maxProfit(vector<int>& prices) {\n        \n    }\n};\n",
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int maxProfit(vector<int>& prices) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int maxProfit(int[] prices) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def maxProfit(self, prices: List[int]) -> int:\n        \n"
+  },
   "reference_solution": "int maxProfit(vector<int>& prices) {\n    int minPrice = INT_MAX, best = 0;\n    for (int p : prices) {\n        minPrice = min(minPrice, p);\n        best = max(best, p - minPrice);\n    }\n    return best;\n}",
   "optimal_complexity": "O(n) time, O(1) extra space",
   "acceptable_approaches": [
@@ -29,11 +33,31 @@
     "Brute force over all buy/sell pairs in O(n^2) is acceptable only as a starting point"
   ],
   "tricky_cases": [
-    {"input": "[7, 6, 4, 3, 1]", "expected": "0", "why": "prices only fall; must return 0, not a negative number"},
-    {"input": "[5]", "expected": "0", "why": "single day; no trade possible"},
-    {"input": "[2, 4, 1]", "expected": "2", "why": "the global minimum comes after the best sell day; buying at the global min is wrong"},
-    {"input": "[3, 3, 3]", "expected": "0", "why": "flat prices"},
-    {"input": "[1, 2]", "expected": "1", "why": "smallest profitable case; checks off-by-one in loops"}
+    {
+      "input": "[7, 6, 4, 3, 1]",
+      "expected": "0",
+      "why": "prices only fall; must return 0, not a negative number"
+    },
+    {
+      "input": "[5]",
+      "expected": "0",
+      "why": "single day; no trade possible"
+    },
+    {
+      "input": "[2, 4, 1]",
+      "expected": "2",
+      "why": "the global minimum comes after the best sell day; buying at the global min is wrong"
+    },
+    {
+      "input": "[3, 3, 3]",
+      "expected": "0",
+      "why": "flat prices"
+    },
+    {
+      "input": "[1, 2]",
+      "expected": "1",
+      "why": "smallest profitable case; checks off-by-one in loops"
+    }
   ],
   "clarifying_questions": [
     "Can I make more than one transaction? (No, exactly one buy and one sell at most.)",
