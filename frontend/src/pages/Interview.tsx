@@ -3,6 +3,7 @@ import { PipecatClient, type BotOutputData, type TranscriptData } from '@pipecat
 import { SmallWebRTCTransport } from '@pipecat-ai/small-webrtc-transport'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { navigate } from '../App'
+import PreCallCheck from '../components/PreCallCheck'
 import { api, callEndpoint, callProblem, formatClock, type CallState, type SessionData } from '../lib/api'
 import { dlog, setDebugSession } from '../lib/debug'
 import { REPORTS_ENABLED, TYPING_ENABLED } from '../lib/features'
@@ -111,14 +112,14 @@ export default function Interview({ sessionId }: { sessionId: string }) {
   const [showProblem, setShowProblem] = useState(() => loadFlag('mock-ai:show-problem', true))
   const [showChat, setShowChat] = useState(() => loadFlag('mock-ai:show-chat', false))
   const [captions, setCaptions] = useState(() => loadFlag('mock-ai:captions', true))
-  // How loud your mic is right now (0 to 1), shown on your tile so you can see Ren hears you.
-  const [micLevel, setMicLevel] = useState(0)
 
   const client = useRef<PipecatClient | null>(null)
   const renAudio = useRef<HTMLAudioElement>(null)
   const code = useRef('')
   const codeTimer = useRef<number | null>(null)
   const startedAt = useRef(Date.now())
+  // A new interview's clock starts when Ren is ready, not during the pre-call check.
+  const notStarted = useRef(false)
   const endedRef = useRef(false)
   const chatEnd = useRef<HTMLDivElement>(null)
   // The reply Ren is giving now (sentence id -> spoken part) and whose turn is open.
@@ -137,6 +138,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
         setPhase(s.phase)
         code.current = s.code
         startedAt.current = Date.now() - s.elapsed_seconds * 1000
+        notStarted.current = s.transcript.length === 0 && s.status === 'active'
         setMessages(s.transcript.map((t) => ({ role: t.kind, text: t.text })))
         endedRef.current = s.status === 'ended'
         debriefRef.current = s.status === 'debrief'
@@ -252,6 +254,10 @@ export default function Interview({ sessionId }: { sessionId: string }) {
         onConnected: () => dlog('call: connected'),
         onBotReady: () => {
           dlog('call: Ren is ready')
+          if (notStarted.current) {
+            notStarted.current = false
+            startedAt.current = Date.now()
+          }
           setMode('live')
           sendCode()
         },
@@ -272,7 +278,6 @@ export default function Interview({ sessionId }: { sessionId: string }) {
           youTurnOpen.current = false
         },
         onBotStoppedSpeaking: () => setRenTalking(false),
-        onLocalAudioLevel: (level: number) => setMicLevel(level),
         onUserStartedSpeaking: () => setYouTalking(true),
         onUserStoppedSpeaking: () => setYouTalking(false),
         onUserTranscript: onYourWords,
@@ -373,7 +378,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
   }
   if (!session) return <div className="center-page muted">Loading interview…</div>
 
-  const elapsed = Math.min((now - startedAt.current) / 1000, session.interview_minutes * 60)
+  const elapsed = notStarted.current ? 0 : Math.min((now - startedAt.current) / 1000, session.interview_minutes * 60)
   const remaining = session.interview_minutes * 60 - elapsed
   const p = session.problem
   const rejoining = messages.length > 0
@@ -393,7 +398,7 @@ export default function Interview({ sessionId }: { sessionId: string }) {
       {mode === 'connecting' && 'Connecting to Ren…'}
       {mode === 'live' && micError && <span className="mic-error">{micError}</span>}
       {mode === 'live' && !micError && ending && (debrief ? 'Finishing the debrief…' : 'Ending the interview…')}
-      {mode === 'live' && !micError && !ending && !micOn && 'You are muted. Unmute to talk, or type in the transcript panel.'}
+      {mode === 'live' && !micError && !ending && !micOn && (TYPING_ENABLED ? 'You are muted. Unmute to talk, or type in the transcript panel.' : 'You are muted. Unmute to talk to Ren.')}
       {mode === 'live' && !micError && !ending && micOn && debrief && (
         <>
           <span className="rec-dot" /> Debrief: Ren is your mentor now. Ask anything about how it went.
@@ -408,7 +413,18 @@ export default function Interview({ sessionId }: { sessionId: string }) {
   )
 
   const overlay =
-    mode === 'ready' || mode === 'connecting' || mode === 'dropped' ? (
+    (mode === 'ready' || mode === 'connecting') && !rejoining && !debrief ? (
+      <div className="overlay">
+        <div className="join-card wide">
+          <PreCallCheck
+            languageName={session.language_name}
+            joining={mode === 'connecting'}
+            error={error}
+            onJoin={() => void join()}
+          />
+        </div>
+      </div>
+    ) : mode === 'ready' || mode === 'connecting' || mode === 'dropped' ? (
       <div className="overlay">
         <div className="join-card">
           {mode === 'dropped' ? (
@@ -538,13 +554,13 @@ export default function Interview({ sessionId }: { sessionId: string }) {
 
         <section className="shared">
           <div className="pane-head">
-            <span>C++ · shared editor</span>
+            <span>{session.language_name} · shared editor</span>
             <span className="muted">Not compiled. Your interviewer reads it.</span>
           </div>
           <div className="editor-wrap">
             <Editor
               height="100%"
-              defaultLanguage="cpp"
+              defaultLanguage={session.language}
               defaultValue={session.code}
               theme="vs-dark"
               onMount={onEditorMount}
@@ -575,11 +591,6 @@ export default function Interview({ sessionId }: { sessionId: string }) {
           </div>
           <div className={`tile you ${youTalking && micOn ? 'talking' : ''}`}>
             <div className="avatar you">You</div>
-            {mode === 'live' && micOn && (
-              <div className="mic-meter" title="Your microphone level" aria-hidden="true">
-                <span style={{ transform: `scaleX(${Math.min(1, micLevel * 4)})` }} />
-              </div>
-            )}
             <div className="tile-name">
               You {mode === 'live' && !micOn && <span className="muted">· muted</span>}
             </div>

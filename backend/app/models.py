@@ -14,6 +14,7 @@ class InterviewSession(SQLModel, table=True):
     # AI provider for this interview. It never changes mid-interview, because
     # the stored conversation is in this provider's message format.
     provider: str = "anthropic"
+    language: str = "cpp"  # the candidate's coding language (problems.LANGUAGES)
     phase: str = "intro"
     phase_started_at: datetime = Field(default_factory=utcnow)
     hint_level_max: int = 0

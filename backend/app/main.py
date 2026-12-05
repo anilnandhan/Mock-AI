@@ -2,7 +2,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlmodel import Session, select
@@ -11,7 +11,7 @@ from .config import settings
 from .db import get_db, init_db
 from .interviewer import elapsed_seconds
 from .models import InterviewSession, Message, Report, utcnow
-from .problems import PublicProblem, all_problems, get_problem, to_public
+from .problems import LANGUAGES, Language, PublicProblem, all_problems, get_problem, to_public
 from .readiness import call_problem
 from .report import ReportError, generate_report
 
@@ -48,6 +48,7 @@ class ProblemSummary(BaseModel):
 
 class CreateSessionIn(BaseModel):
     problem_id: str
+    language: Language = "cpp"
 
 
 class OfferIn(BaseModel):
@@ -93,6 +94,8 @@ class TranscriptEntry(BaseModel):
 class SessionOut(BaseModel):
     id: str
     problem: PublicProblem
+    language: Language
+    language_name: str
     phase: str
     status: str
     hint_level_max: int
@@ -123,13 +126,15 @@ def _session_out(db: Session, session: InterviewSession, problem) -> SessionOut:
     return SessionOut(
         id=session.id,
         problem=to_public(problem),
+        language=session.language,
+        language_name=LANGUAGES.get(session.language, session.language),
         phase=session.phase,
         status=session.status,
         hint_level_max=session.hint_level_max,
         elapsed_seconds=elapsed_seconds(session),
         interview_minutes=settings.interview_minutes,
         transcript=transcript,
-        code=session.last_code_sent if session.last_code_sent is not None else problem.starter_code,
+        code=session.last_code_sent if session.last_code_sent is not None else problem.starter(session.language),
         has_report=db.get(Report, session.id) is not None,
     )
 
@@ -147,6 +152,14 @@ def health() -> dict:
     }
 
 
+@app.get("/api/voice-sample")
+def voice_sample():
+    """Ren's voice for the pre-call check."""
+    if not tts.is_ready():
+        raise HTTPException(503, "Ren's voice is still loading. Try again in a minute.")
+    return Response(tts.sample_wav(), media_type="audio/wav", headers={"Cache-Control": "max-age=3600"})
+
+
 @app.get("/api/problems", response_model=list[ProblemSummary])
 def list_problems():
     return [ProblemSummary(**p.model_dump(include=set(ProblemSummary.model_fields))) for p in all_problems().values()]
@@ -157,7 +170,7 @@ def create_session(body: CreateSessionIn, db: Session = Depends(get_db)):
     problem = get_problem(body.problem_id)
     if not problem:
         raise HTTPException(404, "Problem not found")
-    session = InterviewSession(problem_id=problem.id, provider=settings.llm_provider)
+    session = InterviewSession(problem_id=problem.id, provider=settings.llm_provider, language=body.language)
     db.add(session)
     db.commit()
     db.refresh(session)

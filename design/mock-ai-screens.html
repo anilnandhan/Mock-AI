@@ -1,0 +1,477 @@
+<title>Mock-AI Screens</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: prototype bar with the flow on top, one app screen below at a time. Dark only, like the app. */
+:root {
+  --bg: #0f1115; --panel: #161a21; --panel-2: #1c212a; --border: #2a303b;
+  --text: #e6e8ec; --muted: #8b93a1; --accent: #5b8cff; --accent-2: #3b6ef0;
+  --good: #2fbf71; --warn: #f0a33b; --bad: #ef5757;
+  --good-bg: #17332a; --good-fg: #5fe0a0; --warn-bg: #3a2c14; --warn-fg: #f6c983; --bad-bg: #3a1818; --bad-fg: #ff8a8a;
+  --acc-bg: #1a2440; --acc-fg: #b9cdff; --proto: #232836;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); margin: 0; }
+button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+button:hover { border-color: #3b4350; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; font-weight: 600; }
+button.primary:hover { background: var(--accent); }
+button.big { padding: 10px 20px; font-size: 16px; }
+button.danger { background: #c93b3b; border-color: #c93b3b; color: #fff; font-weight: 600; }
+button.ghost { background: transparent; }
+h1, h2, h3 { margin: 0; line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 26px; font-weight: 700; } h2 { font-size: 18px; font-weight: 600; } h3 { font-size: 15px; font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); } .small { font-size: 13px; } .tiny { font-size: 12px; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+.pill.good { background: var(--good-bg); color: var(--good-fg); } .pill.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.pill.bad { background: var(--bad-bg); color: var(--bad-fg); } .pill.acc { background: var(--acc-bg); color: var(--acc-fg); }
+.pill.dim { background: var(--panel-2); color: var(--muted); }
+
+/* Prototype chrome (not part of the app) */
+.proto { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--proto); border-bottom: 1px solid var(--border); padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--proto); }
+.proto-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.proto-title { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.flow { display: flex; gap: 4px; overflow-x: auto; padding-top: 6px; scrollbar-width: thin; }
+.flow a { flex: none; font-size: 12.5px; color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 999px; border: 1px solid transparent; }
+.flow a:hover { color: var(--text); }
+.flow a.on { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+.flow .sep { color: #4a5262; font-size: 12px; align-self: center; flex: none; }
+.note { font-size: 12.5px; color: var(--acc-fg); background: var(--acc-bg); border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
+
+/* App frame */
+.screen { max-width: 1180px; margin: 0 auto; padding-block: 20px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.appbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 22px; flex-wrap: wrap; }
+.brand { font-weight: 700; font-size: 17px; }
+.nav { display: flex; gap: 4px; }
+.nav button { background: transparent; border-color: transparent; color: var(--muted); }
+.nav button.on { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+
+/* Home */
+.home-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; }
+.path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.stage { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.stage.now { border-color: var(--accent-2); }
+.stage .n { font-size: 12px; color: var(--muted); }
+.topics { display: grid; gap: 8px; margin-top: 12px; }
+.topic { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.meter { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 3px; }
+.focus-card { border-color: #3a4a7a; }
+
+/* Setup */
+.choices { display: flex; gap: 8px; flex-wrap: wrap; }
+.choice { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); font-size: 14px; }
+.choice.on { border-color: var(--accent-2); background: var(--acc-bg); color: var(--acc-fg); font-weight: 600; }
+.field { display: grid; gap: 8px; }
+.field > span { font-size: 13px; color: var(--muted); }
+
+/* Pre-call check */
+.checks { display: grid; gap: 10px; }
+.check { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+.dot.ok { background: var(--good-bg); color: var(--good-fg); } .dot.wait { background: var(--warn-bg); color: var(--warn-fg); }
+.level { display: flex; gap: 3px; align-items: flex-end; height: 18px; }
+.level span { width: 5px; border-radius: 1px; background: var(--good); }
+.level span.off { background: var(--border); }
+
+/* Call */
+.call-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.phases { display: flex; gap: 4px; flex-wrap: wrap; }
+.phase { font-size: 12.5px; color: var(--muted); padding: 3px 9px; border-radius: 999px; }
+.phase.done { color: #b8c0cc; } .phase.cur { color: var(--text); background: var(--acc-bg); }
+.clock { font-family: var(--mono); font-weight: 600; font-size: 16px; }
+.call-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr) minmax(0, 0.9fr); gap: 12px; }
+.problem p + p { margin-top: 8px; }
+.ex { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; margin-top: 8px; }
+.editor { background: #12151b; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.editor-top { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
+.editor pre { margin: 0; padding: 12px; font: 13px/1.65 var(--mono); overflow-x: auto; color: #c9d1dc; flex: 1; }
+.editor .ln { color: #4a5262; display: inline-block; width: 22px; user-select: none; }
+.kw { color: #c792ea; } .ty { color: #82aaff; } .cm { color: #637084; }
+.tiles { display: grid; gap: 10px; }
+.tile { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.tile.speaking { border-color: var(--accent); }
+.tile.listening { border-color: var(--good); }
+.avatar { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 24px; font-weight: 700; background: #3b4f8f; color: #fff; }
+.avatar.you { background: #2a3242; color: #c9ced6; font-size: 15px; }
+.caption { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; font-size: 15px; }
+.caption b { color: var(--acc-fg); font-weight: 600; }
+.controls { display: flex; justify-content: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.ctl { width: 44px; height: 44px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+.ctl svg { width: 18px; height: 18px; }
+.hangup { border-radius: 999px; padding: 10px 18px; background: #c93b3b; border-color: #c93b3b; color: #fff; font-weight: 600; }
+.watch { font-size: 12.5px; }
+
+/* Overlay */
+.dim-wrap { position: relative; }
+.overlay { position: absolute; inset: 0; background: rgba(10, 12, 16, 0.78); display: flex; align-items: center; justify-content: center; padding: 16px; border-radius: 12px; z-index: 2; }
+.dialog { max-width: 460px; width: 100%; background: var(--panel-2); border: 1px solid var(--border); border-radius: 14px; padding: 22px 24px; display: grid; gap: 12px; }
+.opt { text-align: left; display: grid; gap: 2px; padding: 12px 14px; }
+.opt span { font-weight: 400; font-size: 13px; color: var(--muted); }
+.opt.primary span { color: #dbe5ff; }
+
+/* Debrief */
+.steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.step { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+.step.done { color: var(--good-fg); background: var(--good-bg); border-color: transparent; }
+.step.cur { color: var(--acc-fg); background: var(--acc-bg); border-color: var(--accent-2); }
+.talk { display: grid; gap: 10px; }
+.msg { display: grid; gap: 2px; }
+.msg .who { font-size: 12px; color: var(--muted); }
+.msg .b { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+.msg.you .b { background: #1d2a44; }
+
+/* Report */
+.report { max-width: 780px; margin: 0 auto; display: grid; gap: 14px; }
+.points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.points li { display: flex; gap: 12px; line-height: 1.55; font-size: 14.5px; }
+.t { font-family: var(--mono); color: var(--muted); font-size: 12.5px; min-width: 40px; padding-top: 2px; }
+.score-row { display: grid; grid-template-columns: 120px 104px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.bar { display: flex; gap: 3px; } .bar i { width: 22px; height: 8px; border-radius: 3px; background: var(--border); }
+.bar i.s1 { background: var(--bad); } .bar i.s2 { background: var(--warn); } .bar i.s3 { background: var(--good); }
+.sugs { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14.5px; }
+
+/* History */
+.hist { display: grid; }
+.hrow { display: grid; grid-template-columns: 92px minmax(0, 1fr) 140px 70px auto; gap: 12px; align-items: center; padding: 12px 4px; border-top: 1px solid var(--border); font-size: 14px; }
+.hrow.head { color: var(--muted); font-size: 12.5px; border-top: none; }
+
+/* Readiness */
+.ready-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.habit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+.marks { display: flex; gap: 4px; }
+.marks i { width: 14px; height: 14px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border); }
+.marks i.y { background: var(--good); border-color: var(--good); } .marks i.n { background: var(--bad); border-color: var(--bad); }
+
+/* Drill */
+.drill-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
+.dlist { display: grid; gap: 8px; }
+.ditem { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); font-size: 14px; }
+.ditem.cur { border-color: var(--accent-2); }
+
+@media (max-width: 860px) {
+  .home-grid, .call-grid, .ready-grid, .drill-grid { grid-template-columns: minmax(0, 1fr); }
+  .path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hrow { grid-template-columns: 80px minmax(0, 1fr) auto; }
+  .hrow > :nth-child(3), .hrow > :nth-child(4) { display: none; }
+  .score-row { grid-template-columns: 1fr auto; } .score-row > .muted { grid-column: 1 / -1; }
+  .topic { grid-template-columns: minmax(0, 1fr) 80px; } .topic > :last-child { grid-column: 1 / -1; justify-self: start; }
+}
+@media (prefers-reduced-motion: no-preference) { .screen { animation: in 0.18s ease-out; } @keyframes in { from { opacity: 0.4; } to { opacity: 1; } } }
+</style>
+
+<div class="proto">
+  <div class="proto-top">
+    <span class="proto-title">Mock-AI · clickable screens</span>
+    <span class="tiny muted">Click through the flow, or use the buttons inside each screen</span>
+  </div>
+  <nav class="flow" id="flow" aria-label="Screens"></nav>
+  <div class="note" id="note"></div>
+</div>
+
+<main id="app"></main>
+
+<script>
+const SCREENS = [
+  ["home", "Home"], ["setup", "New mock"], ["check", "Pre-call check"], ["call", "Interview"],
+  ["choice", "Feedback choice"], ["debrief", "Debrief"], ["report", "Report"],
+  ["history", "History"], ["readiness", "Readiness"], ["drill", "Pattern drill"],
+];
+const NOTES = {
+  home: "Home is the path: topic mocks, then pattern drills, then mixed, then the company bar. Nothing is locked. The focus from your last mock sits on top.",
+  setup: "Pick a topic, difficulty and language. Ren picks the problem, so you can't choose one you've already memorised.",
+  check: "Runs before every mock. Join stays off until the mic test passes.",
+  call: "The interview as it is today, plus a small chip showing the habit Ren is watching this time (from memory).",
+  choice: "Shown after Ren's goodbye. If you don't pick in about a minute, you get the report.",
+  debrief: "Ren leads: did well, then improve, then suggestions. The steps show where she is. Talk over her any time.",
+  report: "The report as built: verdict line, did well, improve, scores and why, suggestions. New: the focus saved for your next mock.",
+  history: "Every mock you've done, with its verdict. Click one to open its report.",
+  readiness: "Readiness per topic from your mocks, and the habits Ren tracks across mocks.",
+  drill: "A 10-minute spoken drill: Ren reads short problems, you name the pattern and why. No code.",
+};
+
+const svg = {
+  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  cc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M16 10.5a2 2 0 1 0 0 3"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="width:16px;height:16px;vertical-align:-3px"><path d="M3 14c5-4 13-4 18 0l-2 3-4-1v-2a10 10 0 0 0-6 0v2l-4 1z"/></svg>',
+};
+
+function go(id) { location.hash = id; }
+const appbar = (on) => `
+  <div class="appbar">
+    <span class="brand">Mock-AI</span>
+    <div class="nav">
+      <button class="${on === "home" ? "on" : ""}" onclick="go('home')">Home</button>
+      <button class="${on === "history" ? "on" : ""}" onclick="go('history')">History</button>
+      <button class="${on === "readiness" ? "on" : ""}" onclick="go('readiness')">Readiness</button>
+    </div>
+  </div>`;
+
+const callTop = (label, clock, curPhase) => {
+  const ph = ["Intro", "Clarify", "Approach", "Code", "Dry run", "Follow-up", "Wrap-up"];
+  const i = ph.indexOf(curPhase);
+  return `<div class="call-top">
+    <span class="row"><button class="ghost small" onclick="go('home')">← Mock-AI</button><b>Best Time to Buy and Sell Stock</b></span>
+    <div class="phases">${curPhase === "Debrief" ? '<span class="phase cur">Debrief</span>' : ph.map((p, k) => `<span class="phase ${k < i ? "done" : k === i ? "cur" : ""}">${p}</span>`).join("")}</div>
+    <span class="clock">${clock}</span>
+  </div>`;
+};
+
+const editor = (readonly) => `
+  <div class="editor">
+    <div class="editor-top"><span>C++ · shared editor${readonly ? " · read-only" : ""}</span><span>Not compiled. Ren reads it.</span></div>
+<pre><span class="ln">1</span><span class="kw">class</span> <span class="ty">Solution</span> {
+<span class="ln">2</span><span class="kw">public</span>:
+<span class="ln">3</span>    <span class="ty">int</span> maxProfit(<span class="ty">vector</span>&lt;<span class="ty">int</span>&gt;&amp; prices) {
+<span class="ln">4</span>        <span class="ty">int</span> maxi = 0, result = 0;
+<span class="ln">5</span>        <span class="kw">for</span> (<span class="ty">int</span> i = prices.size() - 1; i &gt;= 0; i--) {
+<span class="ln">6</span>            maxi = max(maxi, prices[i]);
+<span class="ln">7</span>            result = max(result, maxi - prices[i]);
+<span class="ln">8</span>        }
+<span class="ln">9</span>        <span class="kw">return</span> result;
+<span class="ln">10</span>    }
+<span class="ln">11</span>};</pre>
+  </div>`;
+
+const problem = `
+  <div class="card problem">
+    <div class="row" style="justify-content:space-between"><h3>Problem</h3><span class="pill good">Easy</span></div>
+    <p class="small" style="margin-top:8px">You are given an array <span class="mono">prices</span> where <span class="mono">prices[i]</span> is the price of a stock on day <span class="mono">i</span>. Buy one day and sell on a later day. Return the largest profit, or 0.</p>
+    <div class="ex">prices = [7, 1, 5, 3, 6, 4] → 5</div>
+    <div class="ex">prices = [7, 6, 4, 3, 1] → 0</div>
+  </div>`;
+
+const controls = (finish) => `
+  <div class="controls">
+    <button class="ctl" aria-label="Mute">${svg.mic}</button>
+    <button class="ctl" aria-label="Captions">${svg.cc}</button>
+    <button class="ctl" aria-label="Problem">${svg.doc}</button>
+    <button class="ctl" aria-label="Transcript">${svg.chat}</button>
+    <button class="hangup" onclick="go('${finish ? "report" : "choice"}')">${svg.phone} ${finish ? "Finish debrief" : "End"}</button>
+  </div>`;
+
+const V = {
+home: () => `${appbar("home")}
+  <div class="home-grid">
+    <div class="stack">
+      <div class="card focus-card">
+        <div class="row" style="justify-content:space-between"><span class="pill acc">Your focus from last mock</span><span class="tiny muted">Arrays · 2 days ago</span></div>
+        <h2 style="margin-top:10px">Trace your code before you say “done”</h2>
+        <p class="muted small" style="margin-top:6px">Ren will watch for this in your next mock and tell you how it went.</p>
+        <div class="row" style="margin-top:14px"><button class="primary big" onclick="go('setup')">Start a mock</button><button class="big" onclick="go('drill')">10-min pattern drill</button></div>
+      </div>
+      <div class="card">
+        <h2>Your path</h2>
+        <p class="muted small">Go in order, or jump anywhere. Nothing is locked.</p>
+        <div class="path">
+          <div class="stage now"><div class="n">Step 1 · now</div><b>Topic mocks</b><div class="tiny muted">3 of 9 topics done</div></div>
+          <div class="stage"><div class="n">Step 2</div><b>Pattern drills</b><div class="tiny muted">1 drill done</div></div>
+          <div class="stage"><div class="n">Step 3</div><b>Mixed mocks</b><div class="tiny muted">Any topic</div></div>
+          <div class="stage"><div class="n">Step 4</div><b>Company bar</b><div class="tiny muted">Product-company level</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2>Topics</h2><button class="ghost small" onclick="go('readiness')">Readiness →</button></div>
+      <div class="topics">
+        ${[["Arrays", 62, "var(--warn)", "Close"], ["Hashing", 74, "var(--good)", "At the bar"], ["Two pointers", 40, "var(--bad)", "Below"], ["Sliding window", 0, "", "Not started"], ["Stacks", 0, "", "Not started"], ["Binary search", 0, "", "Not started"]]
+          .map(([n, v, c, l]) => `<div class="topic"><div><b>${n}</b><div class="tiny muted">${l}</div></div><div class="meter"><i style="width:${v}%;background:${c}"></i></div><button class="small" onclick="go('setup')">${v ? "Mock again" : "Start"}</button></div>`).join("")}
+      </div>
+    </div>
+  </div>`,
+
+setup: () => `${appbar("home")}
+  <div class="card" style="max-width:640px;margin:0 auto">
+    <h1>New mock</h1>
+    <p class="muted" style="margin-top:4px">45 minutes with Ren, by voice. Ren picks a problem you haven't seen here before.</p>
+    <div class="stack" style="margin-top:18px;gap:18px">
+      <label class="field"><span>Topic</span><div class="choices">${["Arrays", "Hashing", "Two pointers", "Sliding window", "Stacks", "Binary search", "Mixed"].map((t, i) => `<span class="choice ${i === 0 ? "on" : ""}">${t}</span>`).join("")}</div></label>
+      <label class="field"><span>Difficulty</span><div class="choices">${["Easy", "Medium", "Hard"].map((t, i) => `<span class="choice ${i === 1 ? "on" : ""}">${t}</span>`).join("")}</div></label>
+      <label class="field"><span>Language</span><div class="choices">${["C++", "Java", "Python"].map((t, i) => `<span class="choice ${i === 0 ? "on" : ""}">${t}</span>`).join("")}</div></label>
+      <div class="card" style="background:var(--panel-2)"><span class="tiny muted">Ren will watch</span><div>Trace your code before you say “done”</div></div>
+      <div class="row"><button class="primary big" onclick="go('check')">Continue</button><button class="big ghost" onclick="go('home')">Cancel</button></div>
+    </div>
+  </div>`,
+
+check: () => `${appbar("home")}
+  <div class="card" style="max-width:600px;margin:0 auto">
+    <h1>Quick check</h1>
+    <p class="muted" style="margin-top:4px">So Ren can hear you clearly. Takes about 20 seconds.</p>
+    <div class="checks" style="margin-top:16px">
+      <div class="check"><span class="dot ok">✓</span><div><b>Microphone</b><div class="tiny muted">MacBook Pro Microphone</div></div><div class="level">${[6, 10, 14, 18, 12, 8, 4].map((h, i) => `<span class="${i > 4 ? "off" : ""}" style="height:${h}px"></span>`).join("")}</div></div>
+      <div class="check"><span class="dot ok">✓</span><div><b>Say “I'm ready for my interview”</b><div class="tiny muted">Ren heard: “I'm ready for my interview”</div></div><button class="small">Again</button></div>
+      <div class="check"><span class="dot ok">✓</span><div><b>Ren's voice</b><div class="tiny muted">Played, and you heard it</div></div><button class="small">Play</button></div>
+      <div class="check"><span class="dot wait">!</span><div><b>Headphones</b><div class="tiny muted">Recommended, so Ren doesn't hear herself</div></div><span class="pill warn">Not detected</span></div>
+    </div>
+    <div class="row" style="margin-top:16px"><button class="primary big" onclick="go('call')">Join interview</button><span class="tiny muted">You can talk over Ren to interrupt her.</span></div>
+  </div>`,
+
+call: () => `<div class="screen-call">
+  ${callTop("", "31:42", "Code")}
+  <div class="call-grid">
+    ${problem}
+    ${editor(false)}
+    <div class="tiles">
+      <div class="tile speaking"><div class="avatar">R</div><b>Ren · interviewer</b><span class="pill acc">Speaking</span></div>
+      <div class="tile"><div class="avatar you">You</div><b>You</b><span class="tiny muted">Mic on</span></div>
+      <span class="pill dim watch">Ren is watching: trace before “done”</span>
+    </div>
+  </div>
+  <div class="caption" style="margin-top:12px"><b>Ren:</b> Okay, walk me through that loop on the first example. What's <span class="mono">maxi</span> after the first step?</div>
+  ${controls(false)}
+</div>`,
+
+choice: () => `<div class="dim-wrap">
+  ${callTop("", "34:10", "Wrap-up")}
+  <div class="call-grid">${problem}${editor(true)}<div class="tiles"><div class="tile"><div class="avatar">R</div><b>Ren · interviewer</b></div><div class="tile"><div class="avatar you">You</div><b>You</b></div></div></div>
+  <div class="overlay">
+    <div class="dialog" role="dialog" aria-labelledby="ct">
+      <h2 id="ct">Nice work finishing the mock</h2>
+      <p class="muted">How would you like your feedback?</p>
+      <button class="primary big opt" onclick="go('debrief')">Talk it through with Ren<span>She'll go through what went well, what to improve and suggestions. Ask anything as you go.</span></button>
+      <button class="big opt" onclick="go('report')">Read the report<span>The same feedback in writing, with scores. Ready in about a minute.</span></button>
+      <span class="tiny muted">If you don't choose, your report opens in a minute.</span>
+    </div>
+  </div>
+</div>`,
+
+debrief: () => `<div>
+  ${callTop("", "", "Debrief")}
+  <div class="call-grid">
+    <div class="card stack">
+      <h3>Your feedback</h3>
+      <div class="steps"><span class="step done">✓ Did well</span><span class="step cur">What to improve</span><span class="step">Suggestions</span><span class="step">Your questions</span></div>
+      <p class="tiny muted">Talk over Ren any time to ask something. She answers, then carries on.</p>
+    </div>
+    <div class="card talk">
+      <div class="msg"><span class="who">Ren · mentor</span><div class="b">…and you kept improving your own idea, from a suffix array to one backward pass, with the right complexity each time.</div></div>
+      <div class="msg you"><span class="who">You</span><div class="b">Why does asking about empty input matter so much?</div></div>
+      <div class="msg"><span class="who">Ren · mentor</span><div class="b">Good question. Empty or tiny inputs are where solutions quietly break, and asking shows you agree on the problem before coding. Now, two things to work on…</div></div>
+    </div>
+    <div class="tiles">
+      <div class="tile speaking"><div class="avatar">R</div><b>Ren · mentor</b><span class="pill acc">Speaking</span></div>
+      <div class="tile"><div class="avatar you">You</div><b>You</b><span class="tiny muted">Mic on</span></div>
+    </div>
+  </div>
+  ${controls(true)}
+</div>`,
+
+report: () => `${appbar("history")}
+  <div class="report">
+    <div><button class="ghost small" onclick="go('history')">← History</button></div>
+    <div>
+      <div class="muted small">Your feedback · Best Time to Buy and Sell Stock · Arrays · 2 Dec</div>
+      <p style="margin-top:6px"><span class="pill bad">Below the bar</span> Your final code is correct, but the linear idea came after a level 3 hint, and Ren found the bug before you did.</p>
+    </div>
+    <div class="card focus-card">
+      <span class="pill acc">Your focus for the next mock</span>
+      <h2 style="margin-top:8px">Trace your code before you say “done”</h2>
+      <p class="muted small" style="margin-top:4px">Saved. Ren will watch for it next time.</p>
+    </div>
+    <div class="card"><h2 style="margin-bottom:10px">What you did well</h2><ul class="points">
+      <li><span class="t">04:33</span><div><b>Brute force with clear complexity.</b> <span class="muted">You justified O(n²) well: “n minus 1 times, then n minus 2 times.”</span></div></li>
+      <li><span class="t">11:17</span><div><b>Optimised your own idea.</b> <span class="muted">From a suffix-max array to one backward pass, O(n) time and O(1) space.</span></div></li>
+      <li><span class="t">02:26</span><div><b>Useful clarifying questions.</b> <span class="muted">Empty input and how many trades are allowed pinned down the scope.</span></div></li>
+    </ul></div>
+    <div class="card"><h2 style="margin-bottom:10px">What you can improve</h2><ul class="points">
+      <li><span class="t">06:07</span><div><b>Reason aloud instead of stalling.</b> <span class="muted">Three minutes of “not sure”. Asking “what is my inner loop recomputing?” would have got you there.</span></div></li>
+      <li><span class="t">20:28</span><div><b>Trace the code you wrote.</b> <span class="muted">You said “I think it's correct, right?” while the subtraction was backwards.</span></div></li>
+      <li><span class="t">12:58</span><div><b>Coding fluency.</b> <span class="muted">You asked for syntax help on a three-line loop.</span></div></li>
+    </ul></div>
+    <div class="card"><h2>Scores and why</h2><p class="muted small" style="margin:2px 0 6px">Against a product-company bar. Approach and communication count most.</p>
+      ${[["Approach", 2, "Brute force was yours; the linear idea came after a level 3 hint."], ["Communication", 2, "Clear once you had an idea, but long silences when stuck."], ["Understanding", 3, "Good scope questions and the no-profit case."], ["Complexity", 3, "Correct for every approach."], ["Testing", 1, "Ren caught the bug and drove the traces."], ["Code", 2, "Correct and short, but needed help on syntax."]]
+        .map(([a, s, r]) => `<div class="score-row"><b>${a}</b><span class="bar">${[1, 2, 3, 4].map((n) => `<i class="${n <= s ? "s" + Math.min(s, 3) : ""}"></i>`).join("")}</span><span class="muted">${r}</span></div>`).join("")}
+    </div>
+    <div class="card"><h2 style="margin-bottom:10px">Suggestions</h2><ul class="sugs">
+      <li><b>When stuck:</b> name out loud what your brute force repeats, and keep it as one running value.</li>
+      <li><b>Before saying done:</b> trace one normal input and one all-falling input, line by line.</li>
+      <li><b>Practice:</b> Maximum Subarray and Buy and Sell Stock II, the same “best so far” pattern.</li>
+    </ul></div>
+    <div class="row"><button class="primary" onclick="go('setup')">Start next mock</button><button onclick="go('drill')">Try a pattern drill</button></div>
+  </div>`,
+
+history: () => `${appbar("history")}
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><h2>Your mocks</h2><span class="tiny muted">7 mocks · 2 drills</span></div>
+    <div class="hist" style="margin-top:8px">
+      <div class="hrow head"><span>Date</span><span>Problem</span><span>Topic</span><span>Time</span><span>Result</span></div>
+      ${[["2 Dec", "Best Time to Buy and Sell Stock", "Arrays", "38 min", "bad", "Below the bar"], ["30 Nov", "Two Sum", "Hashing", "41 min", "good", "At the bar"], ["28 Nov", "Valid Palindrome", "Two pointers", "33 min", "warn", "Close"], ["27 Nov", "Pattern drill · 5 problems", "Drill", "10 min", "dim", "4 of 5"], ["25 Nov", "Contains Duplicate", "Hashing", "36 min", "warn", "Close"]]
+        .map(([d, p, t, m, c, l]) => `<div class="hrow"><span class="muted mono">${d}</span><span><a href="#report" style="color:var(--text)">${p}</a></span><span class="muted">${t}</span><span class="muted mono">${m}</span><span class="pill ${c}">${l}</span></div>`).join("")}
+    </div>
+  </div>`,
+
+readiness: () => `${appbar("readiness")}
+  <div class="ready-grid">
+    <div class="card">
+      <h2>Readiness by topic</h2>
+      <p class="muted small">From your last mocks in each topic, against a product-company bar.</p>
+      <div class="topics">
+        ${[["Hashing", 74, "var(--good)", "At the bar · 2 mocks"], ["Arrays", 62, "var(--warn)", "Close · 3 mocks"], ["Two pointers", 40, "var(--bad)", "Below · 1 mock"], ["Sliding window", 0, "", "No mocks yet"], ["Stacks", 0, "", "No mocks yet"]]
+          .map(([n, v, c, l]) => `<div class="topic"><div><b>${n}</b><div class="tiny muted">${l}</div></div><div class="meter"><i style="width:${v}%;background:${c}"></i></div><span class="mono small">${v ? v + "%" : "–"}</span></div>`).join("")}
+      </div>
+    </div>
+    <div class="card">
+      <h2>Habits Ren tracks</h2>
+      <p class="muted small">Each mark is one mock, newest on the right.</p>
+      <div style="margin-top:10px">
+        ${[["Trace before saying “done”", "n n n", "Your focus now"], ["Clarify before solving", "y y y", "Solid"], ["Say complexity before coding", "n y y", "Getting there"], ["Think aloud when stuck", "n n y", "Getting there"]]
+          .map(([h, m, l]) => `<div class="habit"><div><b>${h}</b><div class="tiny muted">${l}</div></div><span class="marks">${m.split(" ").map((x) => `<i class="${x}"></i>`).join("")}</span></div>`).join("")}
+      </div>
+    </div>
+  </div>`,
+
+drill: () => `${appbar("home")}
+  <div class="drill-grid">
+    <div class="card stack">
+      <div class="row" style="justify-content:space-between"><h2>Pattern drill · Arrays</h2><span class="clock">06:12</span></div>
+      <p class="muted small">Ren reads a short problem. Say which pattern fits and why. No code.</p>
+      <div class="card" style="background:var(--panel-2)">
+        <span class="tiny muted">Problem 3 of 5</span>
+        <p style="margin-top:6px">Given an array of integers, find the contiguous subarray with the largest sum.</p>
+      </div>
+      <div class="caption"><b>You:</b> Running best so far, like the stock problem. Keep the best sum ending here, reset when it goes negative.</div>
+      <div class="caption"><b>Ren:</b> Right, that's Kadane's, the same running-value idea. Why reset when it's negative?</div>
+      <div class="controls" style="justify-content:flex-start"><button class="ctl" aria-label="Mute">${svg.mic}</button><button class="hangup" onclick="go('report')">${svg.phone} End drill</button></div>
+    </div>
+    <div class="card">
+      <h3>This drill</h3>
+      <div class="dlist" style="margin-top:10px">
+        <div class="ditem"><span class="dot ok">✓</span><span>Two Sum</span><span class="tiny muted">Hashing</span></div>
+        <div class="ditem"><span class="dot ok">✓</span><span>Container With Most Water</span><span class="tiny muted">Two pointers</span></div>
+        <div class="ditem cur"><span class="dot wait">…</span><span>Maximum Subarray</span><span class="tiny muted">Now</span></div>
+        <div class="ditem"><span class="dot" style="background:var(--panel)"></span><span class="muted">Problem 4</span><span></span></div>
+        <div class="ditem"><span class="dot" style="background:var(--panel)"></span><span class="muted">Problem 5</span><span></span></div>
+      </div>
+    </div>
+  </div>`,
+};
+
+function render() {
+  const id = (location.hash || "#home").slice(1);
+  const cur = V[id] ? id : "home";
+  document.getElementById("flow").innerHTML = SCREENS.map(([k, l], i) =>
+    `${!i ? "" : i < 7 ? '<span class="sep">›</span>' : '<span class="sep">·</span>'}<a href="#${k}" class="${k === cur ? "on" : ""}">${l}</a>`).join("");
+  document.getElementById("note").textContent = NOTES[cur];
+  const app = document.getElementById("app");
+  app.className = "screen";
+  app.innerHTML = V[cur]();
+  const on = document.querySelector(".flow a.on");
+  if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", render);
+render();
+</script>

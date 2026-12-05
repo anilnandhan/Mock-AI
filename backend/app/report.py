@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from .interviewer import fmt_mmss
 from .models import InterviewSession, Message, Report
-from .problems import Problem
+from .problems import LANGUAGES, Problem
 from .providers import ProviderError, get_provider
 from .prompts import REPORT_SCHEMA, REPORT_SYSTEM_PROMPT
 
@@ -29,7 +29,7 @@ def interview_record(session: InterviewSession, problem: Problem, rows: list[Mes
     interview = [m for m in rows if m.phase != "debrief"]
     debrief = [m for m in rows if m.phase == "debrief" and m.kind in ("candidate", "ai") and m.display_text]
     transcript_lines: list[str] = []
-    final_code = problem.starter_code
+    final_code = problem.starter(session.language)
     snapshots: list[tuple[int, str]] = []
     notes: list[str] = []
     for m in interview:
@@ -58,7 +58,7 @@ def interview_record(session: InterviewSession, problem: Problem, rows: list[Mes
         "title": problem.title,
         "statement": problem.statement,
         "constraints": problem.constraints,
-        "reference_solution": problem.reference_solution,
+        "reference_solution (C++)": problem.reference_solution,
         "optimal_complexity": problem.optimal_complexity,
         "acceptable_approaches": problem.acceptable_approaches,
         "tricky_cases": [c.model_dump() for c in problem.tricky_cases],
@@ -69,6 +69,7 @@ def interview_record(session: InterviewSession, problem: Problem, rows: list[Mes
 </problem>
 
 <interview_facts>
+language: {LANGUAGES.get(session.language, session.language)}
 duration: {fmt_mmss(interview[-1].elapsed_seconds if interview else 0)}
 phase reached: {next((m.phase for m in reversed(interview)), session.phase)}
 highest hint level given: {session.hint_level_max}

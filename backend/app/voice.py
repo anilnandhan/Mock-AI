@@ -87,19 +87,26 @@ KEYTERMS = [
     "hashmap", "hash map", "hash set", "two pointers", "sliding window", "prefix sum", "suffix array",
     "suffix max", "prefix max", "binary search", "dynamic programming", "memoization", "big O", "big O of n",
     "big O of n squared", "big O of 1", "O of n", "O of n log n", "O of 1", "time complexity",
-    "space complexity", "vector", "unordered_map", "nullptr", "edge case", "dry run", "array", "index",
+    "space complexity", "vector", "unordered_map", "edge case", "dry run", "array", "index",
     "subarray", "substring", "linked list", "binary tree", "graph", "BFS", "DFS", "heap", "stack", "queue",
 ]
 
+# Words each language's speakers say that speech-to-text tends to miss.
+LANGUAGE_KEYTERMS = {
+    "cpp": ["C plus plus", "std", "auto", "size_t", "INT_MAX", "pair", "emplace_back"],
+    "java": ["Java", "ArrayList", "HashMap", "HashSet", "Integer.MAX_VALUE", "int array", "length"],
+    "python": ["Python", "list", "dict", "set", "tuple", "len", "enumerate", "float inf", "self"],
+}
 
-def keyterms_for(problem: Problem) -> list[str]:
+
+def keyterms_for(problem: Problem, language: str = "cpp") -> list[str]:
     """The general DSA words plus this problem's own (its title and key nouns)."""
     words = [problem.title] + [w for w in re.findall(r"[A-Za-z]+", problem.title) if len(w) > 3]
     extra = {
         "best-time-to-buy-sell-stock": ["buy", "sell", "stock", "profit", "max profit", "min price", "transaction"],
     }.get(problem.id, [])
     seen: dict[str, None] = {}
-    for term in KEYTERMS + words + extra:
+    for term in KEYTERMS + LANGUAGE_KEYTERMS.get(language, []) + words + extra:
         seen.setdefault(term, None)
     return list(seen)
 
@@ -332,7 +339,8 @@ class InterviewCall:
         self.context: LLMContext | None = None
         with Session(engine) as db:
             session = db.get(InterviewSession, session_id)
-            self.code: str = session.last_code_sent if session.last_code_sent is not None else problem.starter_code
+            self.language = session.language
+            self.code: str = session.last_code_sent if session.last_code_sent is not None else problem.starter(session.language)
             # After the interview, Ren mentors the candidate for a few minutes (debrief.py).
             self.in_debrief = session.status == "debrief"
         self.code_changed_since_reconnect = False
@@ -474,6 +482,14 @@ class InterviewCall:
         if self.finished or not self.task:
             return
         log.info("[%s] event %s %s", self.sid, event, repr(text[:80]) if text else "")
+        if event == "start":
+            # The clock starts when Ren first speaks, not when the session was made:
+            # the pre-call check before joining is not interview time.
+            with Session(engine) as db:
+                session = self._session(db)
+                session.started_at = session.phase_started_at = utcnow()
+                db.add(session)
+                db.commit()
         if event == "typed":
             self._save("candidate", "user", text.strip(), code=self.code)
             self.heard.append(f"(typed) {text.strip()}")
@@ -782,7 +798,7 @@ class InterviewCall:
             webrtc_connection=self.connection,
             params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
         )
-        system = interviewer_system_prompt(self.problem, settings.interview_minutes)
+        system = interviewer_system_prompt(self.problem, settings.interview_minutes, self.language)
         llm = _make_llm(system)
 
         history = self._history()
@@ -802,7 +818,7 @@ class InterviewCall:
         pipeline = Pipeline(
             [
                 transport.input(),
-                _make_stt(keyterms_for(self.problem)),
+                _make_stt(keyterms_for(self.problem, self.language)),
                 aggregators.user(),
                 TurnContextAdder(self),
                 llm,

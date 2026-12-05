@@ -1,3 +1,7 @@
+/** Languages a candidate can interview in (ids match the editor's language modes). */
+export const LANGUAGES = { cpp: 'C++', java: 'Java', python: 'Python' } as const
+export type Language = keyof typeof LANGUAGES
+
 export type ProblemSummary = {
   id: string
   title: string
@@ -9,7 +13,7 @@ export type Problem = ProblemSummary & {
   statement: string
   examples: { input: string; output: string; explanation?: string | null }[]
   constraints: string[]
-  starter_code: string
+  starter_code: Record<Language, string>
 }
 
 export type TranscriptEntry = {
@@ -22,6 +26,8 @@ export type TranscriptEntry = {
 export type SessionData = {
   id: string
   problem: Problem
+  language: Language
+  language_name: string
   phase: string
   status: 'active' | 'debrief' | 'ended'
   hint_level_max: number
@@ -78,11 +84,11 @@ async function json<T>(res: Response): Promise<T> {
 export const api = {
   problems: () => fetch('/api/problems').then((r) => json<ProblemSummary[]>(r)),
 
-  createSession: (problemId: string) =>
+  createSession: (problemId: string, language: Language) =>
     fetch('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ problem_id: problemId }),
+      body: JSON.stringify({ problem_id: problemId, language }),
     }).then((r) => json<SessionData>(r)),
 
   session: (id: string) => fetch(`/api/sessions/${id}`).then((r) => json<SessionData>(r)),
