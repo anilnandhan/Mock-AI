@@ -45,6 +45,16 @@ class Settings(BaseSettings):
     # (the candidate has probably walked away; an open call keeps costing money).
     idle_end_seconds: float = 600.0
 
+    # The mentor debrief: after the goodbye, Ren talks with the candidate about how it went.
+    debrief_enabled: bool = True
+    # Reads the whole interview and picks a strength, one thing to work on, and a tip.
+    debrief_model: str = "claude-sonnet-5-5"
+    # The debrief closes after this long, or after this long with nothing from the candidate.
+    debrief_minutes: int = 10
+    debrief_idle_seconds: float = 180.0
+    # After the goodbye: how long to wait for the debrief-or-report choice before showing the report.
+    feedback_choice_seconds: float = 60.0
+
     # Ren's voice (Kokoro, runs locally, downloaded on first start).
     tts_enabled: bool = True
     # "int8" is about twice as fast on a CPU (Ren starts talking sooner); "standard" is the full model.

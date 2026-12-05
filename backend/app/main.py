@@ -174,7 +174,7 @@ def get_session(session_id: str, db: Session = Depends(get_db)):
 async def offer(session_id: str, body: OfferIn, db: Session = Depends(get_db)):
     """Join (or rejoin) the live voice call for this interview over WebRTC."""
     session, problem = _load(db, session_id)
-    if session.status != "active":
+    if session.status not in ("active", "debrief"):  # the debrief can be rejoined too
         raise HTTPException(409, "This interview has ended")
     from . import voice  # imports Pipecat; kept out of startup for fast tests
 
@@ -201,9 +201,9 @@ async def offer_ice(session_id: str, body: IcePatchIn):
 @app.post("/api/sessions/{session_id}/report")
 async def report(session_id: str, db: Session = Depends(get_db)):
     session, problem = _load(db, session_id)
-    if session.status == "active":
+    if session.status != "ended":
         session.status = "ended"
-        session.ended_at = utcnow()
+        session.ended_at = session.ended_at or utcnow()
         db.add(session)
         db.commit()
     try:

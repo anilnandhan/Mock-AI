@@ -13,13 +13,12 @@ from app.providers import groq_provider
 from tests.test_api import client  # noqa: F401  (fixture)
 
 REPORT = {
-    "verdict": "hire",
-    "summary": "Solid.",
-    "scores": [{"area": "approach", "score": 9, "evidence": "e", "how_to_improve": "h"}],
-    "code_review": {"is_correct": True, "time_complexity": "O(n)", "space_complexity": "O(1)", "traced_cases": [], "issues": []},
-    "strengths": [],
-    "top_improvements": [],
-    "strong_candidate_would": "x",
+    "verdict": "close",
+    "verdict_line": "Solid.",
+    "did_well": [{"time": "01:00", "title": "Clarified", "detail": "d"}],
+    "improve": [],
+    "scores": [{"area": "approach", "score": 9, "reason": "r"}],
+    "suggestions": [],
 }
 
 
@@ -59,7 +58,7 @@ def test_groq_report(groq_client, monkeypatch):
     sid = interview_with_answer(groq_client)
 
     report = groq_client.post(f"/api/sessions/{sid}/report").json()
-    assert report["verdict"] == "hire"
+    assert report["verdict"] == "close"
     assert report["scores"][0]["score"] == 4  # clamped into 1-4
     schema = fake.calls[0]["response_format"]["json_schema"]
     assert schema["strict"] is True

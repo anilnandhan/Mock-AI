@@ -12,7 +12,14 @@ from .models import InterviewSession, utcnow
 from .prompts import PHASE_TARGET_MINUTES
 
 # message: the candidate spoke. typed: they typed in the chat. The rest are events.
-TurnEvent = Literal["start", "reconnected", "message", "typed", "silence", "idle", "time_up", "end_early"]
+TurnEvent = Literal[
+    "start", "reconnected", "message", "typed", "silence", "idle", "time_up", "end_early",
+    # After the interview, in the mentor debrief:
+    "debrief_start", "debrief_end", "debrief_time_up", "debrief_idle",
+]
+
+# Events that end the interview (or the debrief): Ren's next reply is her goodbye.
+CLOSING_EVENTS = ("time_up", "end_early", "idle", "debrief_end", "debrief_time_up", "debrief_idle")
 
 TURN_CONTEXT_TAG = "<turn_context>"
 
@@ -80,6 +87,8 @@ def build_turn_text(
     The code is included only when it changed since it was last sent, unless
     force_code (after a reconnect, when the conversation was rebuilt without it).
     """
+    if session.phase == "debrief":
+        return _debrief_turn_text(event, text)
     elapsed = elapsed_seconds(session)
     total = settings.interview_minutes * 60
     phase_secs = max(0, int((utcnow() - session.phase_started_at).total_seconds()))
@@ -128,4 +137,27 @@ def build_turn_text(
         lines.append("(Time is up.)")
     elif event == "end_early":
         lines.append("(The candidate asked to end the interview now.)")
+    return "\n".join(lines)
+
+
+def _debrief_turn_text(event: TurnEvent, text: str) -> str:
+    """The debrief has no clock, hints or code: just what was said, and closing notes."""
+    lines = [TURN_CONTEXT_TAG, f"event: {event}", "current phase: debrief (the interview is over; you are their mentor now)", "</turn_context>"]
+    if event == "message":
+        lines.append(f"<candidate_said>\n{text.strip() or '(nothing audible)'}\n</candidate_said>")
+    elif event == "typed":
+        lines.append(f"<candidate_typed>\n{text.strip()}\n</candidate_typed>")
+    elif event == "debrief_start":
+        lines.append(
+            "(The interview is over and the candidate chose to talk through their feedback. You opened the debrief "
+            "with the next message. Your private notes on how they did follow, then cues for each part of the feedback.)"
+        )
+    elif event == "reconnected":
+        lines.append("(The candidate's connection dropped during the debrief and they have rejoined. Welcome them back in one short sentence and continue.)")
+    elif event == "debrief_end":
+        lines.append("(The candidate pressed Finish debrief. Say a warm goodbye in one or two sentences and wish them luck.)")
+    elif event == "debrief_time_up":
+        lines.append("(The debrief has run its time. Close it warmly in one or two sentences: one encouragement, then goodbye.)")
+    elif event == "debrief_idle":
+        lines.append("(The candidate has been quiet for a few minutes. Close the debrief kindly in one sentence.)")
     return "\n".join(lines)

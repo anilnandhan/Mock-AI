@@ -1,6 +1,6 @@
 # Mock-AI
 
-Practise a real coding interview out loud. Pick a DSA problem, and an AI interviewer ("Ren") runs a 45-minute interview with you by voice: clarifying questions, approach, coding, dry run, follow-up. Your C++ code is never run. Ren reads and traces it, like an interviewer reading a shared doc, and you get a detailed report at the end.
+Practise a real coding interview out loud. Pick a DSA problem, and an AI interviewer ("Ren") runs a 45-minute interview with you by voice: clarifying questions, approach, coding, dry run, follow-up. Your C++ code is never run. Ren reads and traces it, like an interviewer reading a shared doc, and at the end you get your feedback: talked through with Ren, or as a short written report.
 
 See [docs/PLAN.md](docs/PLAN.md) for the full design.
 
@@ -95,14 +95,16 @@ your mic -> WebRTC -> AssemblyAI (speech-to-text) -> Ren (Claude Sonnet 5.5) -> 
 The interview is a live voice call run by [Pipecat](https://github.com/pipecat-ai/pipecat) in the backend (`backend/app/voice.py`). There is no Send button:
 
 - **Just talk.** When you go quiet, AssemblyAI decides you have stopped speaking, and Ren then judges whether you actually finished. If you stopped mid-sentence ("so for this…"), she waits and after about 6 seconds says something like "Mm-hm, go on". If you said "let me think", she waits quietly and checks in after about 25 seconds, without giving hints.
-- **Talk over Ren** (or type a message) to interrupt her; she stops at once and only what you heard is kept.
+- **Talk over Ren** to interrupt her; she stops at once and only what you heard is kept.
 - **Ren only talks.** A small fast model (Claude Haiku) reads each exchange in the background and records the interview phase, any hints she gave, and notes for the report (`backend/app/tracker.py`). That adds no waiting time.
 - **Your code** is sent to Ren as you type (it is never run). She sees it with your next words.
-- **Typing instead of talking**: open the transcript panel and type a message (Ctrl/Cmd + Enter sends it).
-- **Mute** with the mic button. If you are silent and not typing for a minute, Ren checks in (then after 2 minutes, 4 minutes, and so on, so she doesn't nag). When the time is up, or you press **End**, Ren says goodbye and the call ends.
+- **No typing to Ren.** The interview is spoken, like a real one. For testing without a microphone, set `VITE_ENABLE_TYPING=true` in `frontend/.env.local` to get a message box in the transcript panel (Ctrl/Cmd + Enter sends it).
+- **Mute** with the mic button. If you are silent and not typing for a minute, Ren checks in (then after 2 minutes, 4 minutes, and so on, so she doesn't nag). When the time is up, or you press **End**, Ren says goodbye to close the interview.
 - **Dropped connection or page reload**: click **Rejoin interview**; Ren gets the conversation and your code back and carries on.
 - The screen is laid out like a video call: the shared C++ editor in the middle, Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. There is no camera: your tile shows a mic level bar, so you can see Ren hears you.
-- At the end, click **View my report** (when reports are on).
+- **Your feedback.** After Ren's goodbye you choose how to get your feedback: **Talk it through with Ren** or **Read the report** (the report is picked if you don't choose within a minute).
+- **Debrief.** Ren becomes your mentor. She congratulates you, then goes through what you did well, what to improve, and suggestions, one part after another. Talk over her any time to ask something; she answers, then carries on. After that, ask anything (she can now explain the intended approach). A quick model call prepares her notes from the whole interview as soon as the interview ends (`backend/app/debrief.py`). Press **Finish debrief** any time; it also closes after 10 minutes, or 3 minutes of silence.
+- **Report.** Short enough to read in a minute: what you did well and what you can improve (each with the time it happened), scores with a one-line reason each, and suggestions for before your next mock. There's no transcript and no code walkthrough. Reports made in the older format are rewritten in this one when opened.
 
 Reports are **off by default** while we test the conversation (each one is a paid call to the report model). To turn them on, create `frontend/.env.local` with `VITE_ENABLE_REPORTS=true` and restart `npm run dev`.
 
@@ -165,6 +167,7 @@ backend/
   app/interviewer.py   what Ren is told each turn (time, phase, code)
   app/prompts.py       interviewer + report instructions, tool and schema
   app/report.py        end-of-interview grading
+  app/debrief.py       the mentor debrief after the interview
   app/providers/       Anthropic and Groq for the report
   app/tts.py           downloads Ren's voice (Kokoro)
   problems/*.json      problem bank (public + private interviewer notes)

@@ -58,10 +58,11 @@ from pipecat.turns.user_turn_strategies import (
     UserTurnStrategiesParams,
 )
 
-from . import tts
+from . import debrief, tts
 from .config import settings
 from .db import engine
 from .interviewer import (
+    CLOSING_EVENTS,
     TURN_CONTEXT_TAG,
     HINT_PHASES,
     HintState,
@@ -129,6 +130,11 @@ TURN_COMPLETION = UserTurnCompletionConfig(
         "Do not call any tool."
     ),
 )
+
+def build_turn_text_debrief_start() -> str:
+    """What Ren is told as the debrief starts (her fixed opening line follows it)."""
+    return build_turn_text(InterviewSession(problem_id="", phase="debrief"), "debrief_start", "", None)
+
 
 def greeting(problem: Problem) -> list[str]:
     """Ren's opening line, spoken the moment the candidate joins. The short first part
@@ -327,6 +333,8 @@ class InterviewCall:
         with Session(engine) as db:
             session = db.get(InterviewSession, session_id)
             self.code: str = session.last_code_sent if session.last_code_sent is not None else problem.starter_code
+            # After the interview, Ren mentors the candidate for a few minutes (debrief.py).
+            self.in_debrief = session.status == "debrief"
         self.code_changed_since_reconnect = False
         self.rejoining = False
         self.heard: list[str] = []  # what the candidate said since Ren's last reply (for the tracker)
@@ -340,6 +348,19 @@ class InterviewCall:
         self.silence_checks = 0  # check-ins since the candidate last spoke
         self.greeting_left = 0  # parts of the opening greeting still to be spoken
         self.greeting_said: list[str] = []
+        self.end_reason: str | None = None  # the event that ended the interview (or the debrief)
+        self.debrief_started = time.monotonic()
+        self.debrief_opening = False  # Ren's fixed debrief opening is still to be spoken
+        # After the goodbye the candidate chooses: talk it through with Ren, or read the report.
+        self.choosing = False
+        self.choice_started = 0.0
+        self.notes_task: asyncio.Task | None = None  # Ren's debrief notes, started at the goodbye
+        self.notes_sent = False
+        self.feedback_left: list[str] = []  # parts of the feedback still to give (debrief.FEEDBACK_PARTS)
+        self.feedback_part: str | None = None  # the part Ren is giving now
+        self.resumed_part: str | None = None  # a part she was cut off in, to finish next
+        self.feedback_lock = asyncio.Lock()
+        self.candidate_talking = False
 
     # ---- database -------------------------------------------------------------------
 
@@ -376,6 +397,10 @@ class InterviewCall:
                 messages.append({"role": "user", "content": m.display_text})
             elif m.kind == "ai" and m.display_text:
                 messages.append({"role": "assistant", "content": m.display_text})
+            elif m.display_text == "[debrief]":
+                messages.append({"role": "user", "content": build_turn_text_debrief_start()})
+            elif m.display_text == "[debrief_notes]" and m.meta_json:
+                messages.append({"role": "user", "content": debrief.notes_text(json.loads(m.meta_json))})
         return messages
 
     # ---- what Ren is told -------------------------------------------------------------
@@ -390,7 +415,17 @@ class InterviewCall:
         text = last["content"]
         if text.startswith(TURN_CONTEXT_TAG) or text.startswith("("):
             return  # already annotated, or a system note
-        last["content"] = self._turn_text("message", text)
+        last["content"] = self._with_resume(self._turn_text("message", text))
+
+    def _with_resume(self, content: str) -> str:
+        """If they cut Ren off mid-feedback, she answers them and finishes that part in the same reply."""
+        part = self.resumed_part
+        if not self.in_debrief or not part or self.feedback_part or not self.feedback_left or self.feedback_left[0] != part:
+            return content
+        self.feedback_left.pop(0)
+        self.feedback_part, self.resumed_part = part, None
+        log.info("[%s] feedback: %s (resumed after their question)", self.sid, part)
+        return content + "\n" + debrief.feedback_text(part, resumed=True)
 
     def _hints(self, db: Session) -> HintState:
         """The hints Ren has given (from the tracker's records) and the candidate's turns since."""
@@ -444,12 +479,15 @@ class InterviewCall:
             self.heard.append(f"(typed) {text.strip()}")
         elif event not in ("start", "reconnected"):
             self._save("event", "user", f"[{event}]", code=self.code)
-        if event in ("time_up", "end_early", "idle"):
+        if event in CLOSING_EVENTS:
             self.ending = True
-        if event in ("typed", "end_early") and self.bot_speaking and self.task.rtvi:
+            self.end_reason = event
+        if event in ("typed", "end_early", "debrief_end") and self.bot_speaking and self.task.rtvi:
             # Like talking over her: Ren stops, and only what was heard is kept.
             await self.task.rtvi.interrupt_bot()
         content = self._turn_text(event, text)
+        if event == "typed":
+            content = self._with_resume(content)
         if event == "start":
             parts = greeting(self.problem)
             self.greeting_left, self.greeting_said = len(parts), []
@@ -516,9 +554,152 @@ class InterviewCall:
             )
             await self._send_state()
             if state["interview_over"]:
-                await self._finish()
+                await self._after_goodbye()
 
-    # ---- ending ---------------------------------------------------------------------
+    # ---- ending and the debrief -------------------------------------------------------
+
+    async def _after_goodbye(self) -> None:
+        """Ren has said goodbye: offer the feedback choice, or hang up (after the debrief, or when nobody is there)."""
+        if self.finished:
+            return
+        if self.in_debrief or not settings.debrief_enabled or self.end_reason == "idle" or not self._candidate_spoke():
+            await self._finish()
+        else:
+            await self._offer_choice()
+
+    def _candidate_spoke(self) -> bool:
+        with Session(engine) as db:
+            return db.exec(
+                select(Message.id).where(Message.session_id == self.session_id, Message.kind == "candidate").limit(1)
+            ).first() is not None
+
+    async def _offer_choice(self) -> None:
+        """Ask the candidate how they want their feedback; Ren's notes are prepared meanwhile."""
+        if self.choosing or self.in_debrief:
+            return
+        self.choosing, self.choice_started = True, time.monotonic()
+        self.ending, self.end_reason = False, None
+        with Session(engine) as db:
+            session = self._session(db)
+            session.ended_at = session.ended_at or utcnow()  # the interview clock stops here
+            db.add(session)
+            db.commit()
+        log.info("[%s] interview over; candidate chooses debrief or report", self.sid)
+        self._start_notes()
+        await self._notify({"type": "choose_feedback"})
+
+    async def choose(self, choice: str) -> None:
+        """The candidate's answer to the feedback choice (or the default when they don't pick)."""
+        if not self.choosing:
+            return
+        self.choosing = False
+        log.info("[%s] feedback choice: %s", self.sid, choice)
+        if choice == "debrief":
+            await self._start_debrief()
+        else:
+            await self._finish()
+
+    def _start_notes(self) -> None:
+        if self.notes_task is None:
+            self.notes_task = asyncio.create_task(self._prepare_notes(), name=f"debrief-notes-{self.sid}")
+
+    async def _prepare_notes(self) -> dict | None:
+        with Session(engine) as db:
+            session = self._session(db)
+            rows = list(db.exec(select(Message).where(Message.session_id == self.session_id).order_by(Message.id)).all())
+        return await debrief.assess(session, self.problem, rows)
+
+    async def _start_debrief(self) -> None:
+        """Switch Ren to mentor: speak her opening at once, then give the feedback part by part."""
+        if self.in_debrief or not self.task:
+            return
+        self.in_debrief = True
+        self.ending, self.end_reason = False, None
+        self.silence_checks = 0
+        self.debrief_started = self.last_candidate = self.last_activity = time.monotonic()
+        self.feedback_left = list(debrief.FEEDBACK_PARTS)
+        self._start_notes()
+        with Session(engine) as db:
+            session = self._session(db)
+            session.status = "debrief"
+            session.phase = "debrief"
+            session.phase_started_at = utcnow()
+            session.ended_at = session.ended_at or utcnow()
+            db.add(session)
+            db.commit()
+        log.info("[%s] debrief starts", self.sid)
+        self._save("event", "user", "[debrief]", code=self.code)
+        await self._send_state()
+        self.debrief_opening = True
+        await self.task.queue_frames(
+            [
+                LLMMessagesAppendFrame(messages=[{"role": "user", "content": build_turn_text_debrief_start()}], run_llm=False),
+                TTSSpeakFrame(text=debrief.OPENING),
+            ]
+        )
+
+    async def _continue_feedback(self, after_reply: bool = False) -> None:
+        """Give the next part of the feedback, unless the candidate is talking (their answer comes first)."""
+        async with self.feedback_lock:
+            if not self.feedback_left or self.feedback_part or self.debrief_opening:
+                return
+            if not self.notes_sent and self.notes_task:
+                notes = await self.notes_task
+                self.notes_sent = True
+                if notes and not self.finished and self.task:
+                    self._save("event", "user", "[debrief_notes]", meta=notes)
+                    await self.task.queue_frames(
+                        [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.notes_text(notes)}], run_llm=False)]
+                    )
+            if after_reply:
+                mark = time.monotonic()
+                await asyncio.sleep(1.2)  # room to jump in before Ren goes on
+                if self.last_candidate > mark:
+                    return
+            if self.finished or self.ending or self.bot_speaking or self.candidate_talking or not self.task:
+                return
+            if not self.feedback_left or self.feedback_part:
+                return
+            part = self.feedback_left.pop(0)
+            resumed, self.resumed_part = part == self.resumed_part, None
+            self.feedback_part = part
+            log.info("[%s] feedback: %s%s", self.sid, part, " (resumed)" if resumed else "")
+            await self.task.queue_frames(
+                [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.feedback_text(part, resumed)}], run_llm=True)]
+            )
+
+    async def _check_debrief_closed(self, text: str) -> None:
+        if await debrief.closed(text):
+            log.info("[%s] Ren closed the debrief", self.sid)
+            await self._finish()
+
+    def _after_reply(self, text: str, interrupted: bool) -> str:
+        """Save one of Ren's replies and start what follows it; returns what was started."""
+        log.info("[%s] ren%s: %s", self.sid, " (cut off)" if interrupted else "", text[:300])
+        message_id = self._save("ai", "assistant", text)
+        if self.ending and interrupted:
+            return "wait"  # cut off by End / Finish debrief: her goodbye is the reply that follows
+        if self.ending:  # time is up or the candidate pressed End: this was the goodbye
+            asyncio.create_task(self._after_goodbye())
+            return "goodbye"
+        if self.in_debrief:
+            if self.debrief_opening:
+                self.debrief_opening = False
+                asyncio.create_task(self._continue_feedback())
+                return "opening"
+            if self.feedback_part:
+                part, self.feedback_part = self.feedback_part, None
+                if interrupted:  # finish this part after answering them
+                    self.feedback_left.insert(0, part)
+                    self.resumed_part = part
+            if self.feedback_left:
+                if not interrupted:
+                    asyncio.create_task(self._continue_feedback(after_reply=True))
+                return "feedback"
+            asyncio.create_task(self._check_debrief_closed(text))
+            return "close_check"
+        asyncio.create_task(self._track(text, message_id))
+        return "track"
 
     async def _finish(self) -> None:
         """Ren has said goodbye: close the interview and hang up."""
@@ -526,19 +707,22 @@ class InterviewCall:
             return
         self.finished = True
         await asyncio.sleep(1.0)  # let the last words play out
-        with Session(engine) as db:
-            session = self._session(db)
-            if session.status != "ended":
-                session.status = "ended"
-                session.ended_at = utcnow()
-                db.add(session)
-                db.commit()
+        self._mark_ended()
         log.info("[%s] interview over; hanging up", self.sid)
         await self._send_state()
         await self._notify({"type": "ended"})
         await asyncio.sleep(0.5)
         if self.task:
             await self.task.queue_frame(EndFrame())
+
+    def _mark_ended(self) -> None:
+        with Session(engine) as db:
+            session = self._session(db)
+            if session.status != "ended":
+                session.status = "ended"
+                session.ended_at = session.ended_at or utcnow()
+                db.add(session)
+                db.commit()
 
     async def stop(self) -> None:
         if self.task:
@@ -550,6 +734,13 @@ class InterviewCall:
         total = settings.interview_minutes * 60
         while not self.finished:
             await asyncio.sleep(2)
+            if self.choosing:
+                if time.monotonic() - self.choice_started >= settings.feedback_choice_seconds:
+                    await self.choose("report")  # no answer: the written report it is
+                continue
+            if self.in_debrief:
+                await self._watch_debrief()
+                continue
             with Session(engine) as db:
                 elapsed = elapsed_seconds(self._session(db))
             if not self.time_up_sent and elapsed >= total:
@@ -573,6 +764,16 @@ class InterviewCall:
                 self.last_activity = time.monotonic()
                 self.silence_checks += 1
                 await self.send_event("silence", f"{round(quiet)} seconds")
+
+    async def _watch_debrief(self) -> None:
+        """No check-ins in the debrief: it closes after its time, or when the candidate goes quiet."""
+        if self.bot_speaking or self.ending:
+            return
+        now = time.monotonic()
+        if now - self.debrief_started >= settings.debrief_minutes * 60:
+            await self.send_event("debrief_time_up")
+        elif now - self.last_candidate >= settings.debrief_idle_seconds:
+            await self.send_event("debrief_idle")
 
     # ---- the pipeline ---------------------------------------------------------------
 
@@ -629,10 +830,12 @@ class InterviewCall:
 
         @aggregators.user().event_handler("on_user_turn_started")
         async def on_user_started(_aggregator, *_args):
+            self.candidate_talking = True
             self.last_activity = self.last_candidate = time.monotonic()
 
         @aggregators.user().event_handler("on_user_turn_message_added")
         async def on_user_message(_aggregator, message):
+            self.candidate_talking = False
             text = (message.content or "").strip()
             if text:
                 self.silence_checks = 0
@@ -663,14 +866,8 @@ class InterviewCall:
                     self._save("ai", "assistant", text)
                 await self._set_phase("clarify")
                 return
-            if not text:
-                return
-            log.info("[%s] ren%s: %s", self.sid, " (cut off)" if message.interrupted else "", text[:300])
-            message_id = self._save("ai", "assistant", text)
-            if self.ending:  # time is up or the candidate pressed End: this was the goodbye
-                asyncio.create_task(self._finish())
-            else:
-                asyncio.create_task(self._track(text, message_id))
+            if text:
+                self._after_reply(text, message.interrupted)
 
         @transport.event_handler("on_client_connected")
         async def on_connected(_transport, _client):
@@ -698,7 +895,12 @@ class InterviewCall:
                     self.silence_checks = 0
                     await self.send_event("typed", text)
             elif msg.type == "end":
-                await self.send_event("end_early")
+                if self.choosing:
+                    await self.choose("report")
+                else:
+                    await self.send_event("debrief_end" if self.in_debrief else "end_early")
+            elif msg.type == "feedback":
+                await self.choose("debrief" if data.get("choice") == "debrief" else "report")
             else:
                 log.warning("[%s] unknown client message %r", self.sid, msg.type)
 
@@ -710,6 +912,9 @@ class InterviewCall:
         except Exception:
             log.exception("[%s] call crashed", self.sid)
         finally:
+            if self.choosing:  # they left without choosing: the interview is over either way
+                self.choosing = False
+                self._mark_ended()
             self.finished = True
             watcher.cancel()
             if _calls.get(self.session_id) is self:

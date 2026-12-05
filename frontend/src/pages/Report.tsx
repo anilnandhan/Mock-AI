@@ -1,24 +1,44 @@
 import { useEffect, useState } from 'react'
 import { navigate } from '../App'
-import { api, type ReportData, type SessionData } from '../lib/api'
+import { api, type ReportData, type ReportPoint, type SessionData, type Verdict } from '../lib/api'
 import { REPORTS_ENABLED } from '../lib/features'
 
-const VERDICTS: Record<ReportData['verdict'], { label: string; cls: string }> = {
-  strong_hire: { label: 'Strong hire', cls: 'good' },
-  hire: { label: 'Hire', cls: 'good' },
-  lean_no_hire: { label: 'Lean no hire', cls: 'warn' },
-  no_hire: { label: 'No hire', cls: 'bad' },
+const VERDICTS: Record<Verdict, { label: string; cls: string }> = {
+  below_bar: { label: 'Below the bar', cls: 'bad' },
+  close: { label: 'Close to the bar', cls: 'warn' },
+  at_bar: { label: 'At the bar', cls: 'good' },
 }
 
+// Approach and communication first: they are what interviewers judge most.
 const AREAS: Record<string, string> = {
-  problem_understanding: 'Problem understanding',
   approach: 'Approach',
-  complexity: 'Complexity',
-  code_quality: 'Code quality',
-  testing: 'Testing',
   communication: 'Communication',
+  problem_understanding: 'Understanding',
+  complexity: 'Complexity',
+  testing: 'Testing',
+  code_quality: 'Code',
+}
+const AREA_ORDER = Object.keys(AREAS)
+
+function Points({ items }: { items: ReportPoint[] }) {
+  return (
+    <ul className="points">
+      {items.map((p, i) => (
+        <li key={i}>
+          <span className="point-time">{p.time}</span>
+          <div>
+            <b>{p.title}.</b> <span className="muted">{p.detail}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
+/**
+ * The written feedback: what you did well, what to improve, scores and why, and
+ * suggestions for before the next mock. Short enough to read in about a minute.
+ */
 export default function Report({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<SessionData | null>(null)
   const [report, setReport] = useState<ReportData | null>(null)
@@ -61,100 +81,61 @@ export default function Report({ sessionId }: { sessionId: string }) {
     return (
       <div className="center-page">
         <div className="spinner" />
-        <p>Ren is reviewing your interview and tracing your code…</p>
+        <p>Ren is reviewing your interview…</p>
         <p className="muted">This usually takes under a minute.</p>
       </div>
     )
   }
 
-  const v = VERDICTS[report.verdict]
-  const cr = report.code_review
+  const v = VERDICTS[report.verdict] ?? VERDICTS.close
+  const scores = [...report.scores].sort((a, b) => AREA_ORDER.indexOf(a.area) - AREA_ORDER.indexOf(b.area))
 
   return (
     <div className="report">
       <button className="link" onClick={() => navigate('/')}>← Home</button>
       <header className="report-head">
-        <div>
-          <div className="muted">Interview report{session ? ` · ${session.problem.title}` : ''}</div>
-          <h1>Your result</h1>
-        </div>
-        <div className={`verdict ${v.cls}`}>{v.label}</div>
+        <div className="muted">Your feedback{session ? ` · ${session.problem.title}` : ''}</div>
+        <p className="verdict-line">
+          <span className={`pill ${v.cls}`}>{v.label}</span> {report.verdict_line}
+        </p>
       </header>
 
-      <p className="summary">{report.summary}</p>
+      <section className="card">
+        <h2>What you did well</h2>
+        <Points items={report.did_well} />
+      </section>
 
-      <section>
-        <h2>Scores</h2>
-        <div className="scores">
-          {report.scores.map((s) => (
-            <div key={s.area} className="score">
-              <div className="score-top">
-                <span className="score-area">{AREAS[s.area] ?? s.area}</span>
-                <span className="score-bar">
-                  {[1, 2, 3, 4].map((n) => <i key={n} className={n <= s.score ? `on s${s.score}` : ''} />)}
-                </span>
-                <span className="score-num">{s.score}/4</span>
-              </div>
-              <p><b>What happened:</b> {s.evidence}</p>
-              <p><b>To improve:</b> {s.how_to_improve}</p>
+      <section className="card">
+        <h2>What you can improve</h2>
+        <Points items={report.improve} />
+      </section>
+
+      <section className="card">
+        <h2>Scores and why</h2>
+        <p className="muted small">Against a product-company bar. Approach and communication count most.</p>
+        <div className="score-rows">
+          {scores.map((s) => (
+            <div key={s.area} className="score-row">
+              <span className="score-area">{AREAS[s.area] ?? s.area}</span>
+              <span className="score-bar" aria-label={`${s.score} out of 4`}>
+                {[1, 2, 3, 4].map((n) => <i key={n} className={n <= s.score ? `on s${s.score}` : ''} />)}
+              </span>
+              <span className="muted">{s.reason}</span>
             </div>
           ))}
         </div>
       </section>
 
-      <section>
-        <h2>Your code</h2>
-        <p>
-          <span className={`pill ${cr.is_correct ? 'good' : 'bad'}`}>{cr.is_correct ? 'Correct' : 'Has bugs'}</span>{' '}
-          Time {cr.time_complexity} · Space {cr.space_complexity}
-        </p>
-        <table className="cases">
-          <thead>
-            <tr><th>Input</th><th>Expected</th><th>Your code gives</th><th /></tr>
-          </thead>
-          <tbody>
-            {cr.traced_cases.map((c, i) => (
-              <tr key={i}>
-                <td><code>{c.input}</code></td>
-                <td><code>{c.expected}</code></td>
-                <td><code>{c.candidate_result}</code></td>
-                <td>{c.passes ? '✅' : '❌'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {cr.issues.length > 0 && (
-          <ul>{cr.issues.map((x) => <li key={x}>{x}</li>)}</ul>
-        )}
-      </section>
-
-      <div className="two-col">
-        <section>
-          <h2>Strengths</h2>
-          <ul>{report.strengths.map((x) => <li key={x}>{x}</li>)}</ul>
-        </section>
-        <section>
-          <h2>Top things to work on</h2>
-          <ul>{report.top_improvements.map((x) => <li key={x}>{x}</li>)}</ul>
-        </section>
-      </div>
-
-      <section>
-        <h2>What a strong candidate would do</h2>
-        <p>{report.strong_candidate_would}</p>
-      </section>
-
-      {session && session.transcript.length > 0 && (
-        <details className="transcript">
-          <summary>Full transcript</summary>
-          {session.transcript.map((t, i) => (
-            <p key={i}>
-              <span className="muted">{String(Math.floor(t.elapsed_seconds / 60)).padStart(2, '0')}:{String(t.elapsed_seconds % 60).padStart(2, '0')}</span>{' '}
-              <b>{t.kind === 'ai' ? 'Ren' : 'You'}:</b> {t.text}
-            </p>
+      <section className="card">
+        <h2>Suggestions</h2>
+        <ul className="suggestions">
+          {report.suggestions.map((s, i) => (
+            <li key={i}>
+              <b>{s.lead}:</b> {s.text}
+            </li>
           ))}
-        </details>
-      )}
+        </ul>
+      </section>
     </div>
   )
 }
