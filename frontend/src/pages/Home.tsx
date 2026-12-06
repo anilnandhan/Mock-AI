@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { navigate } from '../App'
 import { api, LANGUAGES, type Language, type ProblemSummary } from '../lib/api'
 
@@ -21,7 +21,6 @@ const CALLS_SUPPORTED =
 
 export default function Home() {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null)
-  const [topic, setTopic] = useState<string | null>(null)
   const [difficulty, setDifficulty] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState<string | null>(null)
@@ -40,10 +39,8 @@ export default function Home() {
     api.problems().then(setProblems).catch((e) => setError(`Could not reach the backend: ${e.message}`))
   }, [])
 
-  const topics = useMemo(() => [...new Set((problems ?? []).map((p) => p.topic))].sort(), [problems])
-  const visible = (problems ?? []).filter(
-    (p) => (!topic || p.topic === topic) && (!difficulty || p.difficulty === difficulty),
-  )
+  // Topics are never shown: knowing it's a "stack" problem gives away the approach.
+  const visible = (problems ?? []).filter((p) => !difficulty || p.difficulty === difficulty)
 
   async function start(problemId: string) {
     setStarting(problemId)
@@ -60,7 +57,7 @@ export default function Home() {
     <div className="home">
       <header className="home-header">
         <h1>Mock-AI</h1>
-        <p>Practise a real coding interview out loud. Pick a topic and difficulty, then talk it through with your AI interviewer.</p>
+        <p>Practise a real coding interview out loud. Pick a problem, then talk it through with your AI interviewer.</p>
       </header>
 
       {!CALLS_SUPPORTED && (
@@ -74,15 +71,6 @@ export default function Home() {
           {(Object.keys(LANGUAGES) as Language[]).map((l) => (
             <button key={l} className={`chip ${language === l ? 'on' : ''}`} onClick={() => pickLanguage(l)}>
               {LANGUAGES[l]}
-            </button>
-          ))}
-        </div>
-        <div className="filter-row">
-          <span className="filter-label">Topic</span>
-          <button className={`chip ${!topic ? 'on' : ''}`} onClick={() => setTopic(null)}>All</button>
-          {topics.map((t) => (
-            <button key={t} className={`chip ${topic === t ? 'on' : ''}`} onClick={() => setTopic(t)}>
-              {t.replace(/_/g, ' ')}
             </button>
           ))}
         </div>
@@ -106,7 +94,6 @@ export default function Home() {
               <div className="problem-title">{p.title}</div>
               <div className="problem-meta">
                 <span className={`badge ${p.difficulty}`}>{p.difficulty}</span>
-                <span className="muted">{p.topic.replace(/_/g, ' ')}</span>
                 <span className="muted">{LANGUAGES[language]} · 45 min</span>
               </div>
             </div>

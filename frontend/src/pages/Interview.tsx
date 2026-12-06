@@ -530,7 +530,6 @@ export default function Interview({ sessionId }: { sessionId: string }) {
             <div className="side-body">
               <div className="problem-meta">
                 <span className={`badge ${p.difficulty}`}>{p.difficulty}</span>
-                <span className="muted">{p.topic}</span>
               </div>
               <h2>{p.title}</h2>
               <p className="statement">{p.statement}</p>

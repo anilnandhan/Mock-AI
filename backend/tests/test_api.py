@@ -42,11 +42,13 @@ def test_problem_files_are_valid():
 def test_problems_list_hides_private_fields(client):
     r = client.get("/api/problems")
     assert r.status_code == 200
-    assert r.json()[0]["id"] == "best-time-to-buy-sell-stock"
+    assert "best-time-to-buy-sell-stock" in [p["id"] for p in r.json()]
+    assert all("topic" not in p for p in r.json())  # the topic would hint at the approach
 
     s = client.post("/api/sessions", json={"problem_id": "best-time-to-buy-sell-stock"}).json()
     assert "reference_solution" not in s["problem"]
     assert "hints" not in s["problem"]
+    assert "topic" not in s["problem"]
     assert s["problem"]["starter_code"]
 
 

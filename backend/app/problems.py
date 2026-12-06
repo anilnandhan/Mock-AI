@@ -28,7 +28,7 @@ class TrickyCase(BaseModel):
 class Problem(BaseModel):
     id: str
     title: str
-    topic: str
+    topic: str  # private: never shown to the candidate, since it hints at the approach
     difficulty: Literal["easy", "medium", "hard"]
     statement: str
     examples: list[Example] = Field(min_length=1)
@@ -58,9 +58,9 @@ class Problem(BaseModel):
 
 
 class PublicProblem(BaseModel):
+    # No topic: it would hint at the approach, as a real interview wouldn't.
     id: str
     title: str
-    topic: str
     difficulty: str
     statement: str
     examples: list[Example]

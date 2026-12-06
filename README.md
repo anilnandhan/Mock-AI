@@ -191,4 +191,4 @@ prototype/voice/       the speech-to-text comparison (bench.py, compare.py)
 
 ## Adding a problem
 
-Copy `backend/problems/best-time-to-buy-sell-stock.json`, keep the same fields, and make the `id` match the file name. Write the statement in your own words. The backend validates every file at startup.
+Copy `backend/problems/best-time-to-buy-sell-stock.json`, keep the same fields, and make the `id` match the file name. Write the statement in your own words. The `topic` is for us only: it is never shown to the candidate, because knowing it's a "stack" problem gives the approach away. The backend validates every file at startup.

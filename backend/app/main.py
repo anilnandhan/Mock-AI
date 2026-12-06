@@ -40,9 +40,10 @@ app.add_middleware(
 )
 
 class ProblemSummary(BaseModel):
+    """No topic: it would hint at the approach, as a real interview wouldn't."""
+
     id: str
     title: str
-    topic: str
     difficulty: str
 
 

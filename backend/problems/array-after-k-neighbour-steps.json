@@ -1,0 +1,92 @@
+{
+  "id": "array-after-k-neighbour-steps",
+  "title": "Array After K Neighbour Steps",
+  "topic": "simulation",
+  "difficulty": "easy",
+  "statement": "You are given an integer array nums of length n and an integer k. You will change the array in k rounds.\n\nIn one round, every index i is looked at, and its value changes by the following rules:\n- If i has a left neighbour and nums[i] is strictly greater than nums[i - 1], add 1 to it.\n- If i has a right neighbour and nums[i] is less than or equal to nums[i + 1], subtract 1 from it.\n\nBoth rules can apply to the same index. All the comparisons in a round use the values from the start of that round, and every index changes at the same time. The result of one round is the array the next round starts from.\n\nReturn the array after exactly k rounds.",
+  "examples": [
+    {
+      "input": "nums = [3,1,2,4,2], k = 1",
+      "output": "[3,0,2,5,2]",
+      "explanation": "Index 1 (value 1) is not above its left neighbour 3 but is at most its right neighbour 2, so it drops to 0. Index 2 (value 2) is above 1 and at most 4, so it gets +1 and -1 and stays 2. Index 3 (value 4) is above 2 and above its right neighbour 2, so it rises to 5. Indices 0 and 4 do not change."
+    },
+    {
+      "input": "nums = [1,1,2,2], k = 2",
+      "output": "[-1,-1,2,2]",
+      "explanation": "After round 1 the array is [0,0,2,2]: the first two values each drop by 1, the third gets +1 and -1, and the last does not change. Round 2 does the same again, giving [-1,-1,2,2]."
+    }
+  ],
+  "constraints": [
+    "2 <= n == nums.length <= 100",
+    "1 <= nums[i] <= 100",
+    "1 <= k <= 100"
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    vector<int> finalArray(vector<int>& nums, int k) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int[] finalArray(int[] nums, int k) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def finalArray(self, nums: List[int], k: int) -> List[int]:\n        \n"
+  },
+  "reference_solution": "vector<int> finalArray(vector<int>& nums, int k) {\n    int n = nums.size();\n    for (int step = 0; step < k; step++) {\n        vector<int> next = nums;  // compare against the old values only\n        for (int i = 0; i < n; i++) {\n            if (i > 0 && nums[i] > nums[i - 1]) next[i]++;\n            if (i < n - 1 && nums[i] <= nums[i + 1]) next[i]--;\n        }\n        nums = next;\n    }\n    return nums;\n}",
+  "optimal_complexity": "O(n * k) time and O(n) extra space; with n and k at most 100 that is at most 10^4 operations, so the direct simulation is the expected solution",
+  "acceptable_approaches": [
+    "Simulate k rounds, building each new round in a separate array (or a separate array of changes) so every comparison uses the values from the start of the round",
+    "Keeping only the previous value of the left neighbour in a variable while updating in place is equally correct, as long as every comparison uses old values",
+    "For the large-k follow-up: from round 2 onwards every comparison gives the same answer as in round 2 (checked by brute force on many random arrays), so each index changes by the same amount every round. Simulate two rounds, take the change from round 1 to round 2 at each index, and add it k - 2 more times: O(n). A good answer reaches this by simulating a few rounds by hand and noticing the pattern; a full proof is not expected. Not needed for the stated limits."
+  ],
+  "tricky_cases": [
+    {
+      "input": "nums = [1,1], k = 3",
+      "expected": "[-2,3]",
+      "why": "equal neighbours: the left one drops (<=) and the right one does not rise (not strictly greater); updating in place instead gives [-2,4]"
+    },
+    {
+      "input": "nums = [5,5,5], k = 1",
+      "expected": "[4,4,5]",
+      "why": "all equal: every index except the last drops; updating in place wrongly gives [4,5,5]"
+    },
+    {
+      "input": "nums = [2,2,1], k = 2",
+      "expected": "[0,3,1]",
+      "why": "in-place updates give [0,4,1] because index 1 is compared with the already-changed index 0"
+    },
+    {
+      "input": "nums = [3,2,1], k = 5",
+      "expected": "[3,2,1]",
+      "why": "strictly decreasing: no rule ever applies, so nothing changes"
+    },
+    {
+      "input": "nums = [1,2,3], k = 3",
+      "expected": "[-2,2,6]",
+      "why": "strictly increasing: the ends move apart each round while the middle gets +1 and -1"
+    },
+    {
+      "input": "nums = [1,2], k = 1",
+      "expected": "[0,3]",
+      "why": "the smallest n: index 0 has no left neighbour and index 1 has no right neighbour"
+    }
+  ],
+  "clarifying_questions": [
+    "Do all indices change at the same time, using the values from the start of the round? (Yes.)",
+    "Can both rules apply to the same index in one round? (Yes; then the changes cancel out.)",
+    "Is the left comparison strict and the right one not? (Yes: strictly greater than the left neighbour, less than or equal to the right one.)",
+    "Can values become zero or negative? (Yes, there is no lower limit.)",
+    "Should I return a new array or change nums? (Either is fine; return the final array.)"
+  ],
+  "hints": [
+    "In one round, does the change at index i depend on values that other indices have already changed in that same round?",
+    "If you change nums while scanning it, what does index i + 1 compare itself with?",
+    "Compute each round into a separate array from the old values, then swap it in for the next round."
+  ],
+  "follow_ups": [
+    "What if k could be as large as a billion?",
+    "After the first round, how does the change at each index behave from one round to the next?",
+    "Could you do this with O(1) extra space besides the output?"
+  ],
+  "common_mistakes": [
+    "Updating nums in place during a round, so later indices compare against values that have already changed",
+    "Using >= on the left or < on the right: the left comparison is strict, the right one is not",
+    "Applying only one of the two rules when both hold, for example with if / else if",
+    "Checking neighbours out of bounds at index 0 or n - 1",
+    "Running k - 1 or k + 1 rounds"
+  ]
+}

@@ -5,7 +5,6 @@ export type Language = keyof typeof LANGUAGES
 export type ProblemSummary = {
   id: string
   title: string
-  topic: string
   difficulty: string
 }
 
