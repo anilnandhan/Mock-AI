@@ -1,4 +1,9 @@
-"""End-of-interview grading with the report model."""
+"""The assessment: one review of the whole interview by the report model.
+
+It is both the candidate's written report and Ren's private notes for the debrief
+(debrief.py), so the two always agree. The call starts it at the goodbye; the report
+page waits for it, or makes it when there was no call to start it.
+"""
 
 import asyncio
 import json
@@ -7,6 +12,7 @@ from collections import defaultdict
 
 from sqlmodel import Session, select
 
+from . import usage
 from .interviewer import fmt_mmss
 from .models import InterviewSession, Message, Report
 from .problems import LANGUAGES, Problem
@@ -20,14 +26,20 @@ class ReportError(Exception):
     pass
 
 
+# How an interview can end other than the interviewer closing it (event -> words).
+ENDINGS = {
+    "[end_early]": "the candidate pressed End",
+    "[time_up]": "the time ran out",
+    "[idle]": "the candidate went quiet and the interviewer closed it",
+}
+
 # Debrief bookkeeping rows: not part of what was said.
 DEBRIEF_EVENTS = ("[debrief]", "[debrief_notes]")
 
 
 def interview_record(session: InterviewSession, problem: Problem, rows: list[Message]) -> str:
-    """Everything known about one interview, for the report and the debrief notes."""
+    """Everything known about one interview (not the debrief after it), for the assessment."""
     interview = [m for m in rows if m.phase != "debrief"]
-    debrief = [m for m in rows if m.phase == "debrief" and m.kind in ("candidate", "ai") and m.display_text]
     transcript_lines: list[str] = []
     final_code = problem.starter(session.language)
     snapshots: list[tuple[int, str]] = []
@@ -64,6 +76,8 @@ def interview_record(session: InterviewSession, problem: Problem, rows: list[Mes
         "tricky_cases": [c.model_dump() for c in problem.tricky_cases],
         "common_mistakes": problem.common_mistakes,
     }
+    events = {m.display_text for m in interview if m.kind == "event"}
+    ended = next((how for e, how in ENDINGS.items() if e in events), "the interviewer closed it")
     record = f"""<problem>
 {json.dumps(private, indent=2)}
 </problem>
@@ -73,6 +87,7 @@ language: {LANGUAGES.get(session.language, session.language)}
 duration: {fmt_mmss(interview[-1].elapsed_seconds if interview else 0)}
 phase reached: {next((m.phase for m in reversed(interview)), session.phase)}
 highest hint level given: {session.hint_level_max}
+how it ended: {ended}
 </interview_facts>
 
 <transcript>
@@ -90,20 +105,11 @@ highest hint level given: {session.hint_level_max}
 <final_code>
 {final_code}
 </final_code>"""
-    if debrief:
-        who = {"ai": "Ren", "candidate": "Candidate"}
-        talk = "\n".join(f"[{fmt_mmss(m.elapsed_seconds)}] {who[m.kind]}: {m.display_text}" for m in debrief)
-        record += f"""
-
-<debrief_conversation>
-(After the interview, Ren talked with the candidate as a mentor. Not part of the evaluation, but their questions show what they want to improve.)
-{talk}
-</debrief_conversation>"""
     return record
 
 
 def build_report_input(session: InterviewSession, problem: Problem, rows: list[Message]) -> str:
-    return interview_record(session, problem, rows) + "\n\nTrace the final code on the tricky cases, then write the feedback report."
+    return interview_record(session, problem, rows) + "\n\nTrace the final code on the tricky cases, then write your assessment."
 
 
 # One report per session: a second request while one is being written waits for it
@@ -113,7 +119,11 @@ _writing: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 async def generate_report(db: Session, session: InterviewSession, problem: Problem) -> dict:
     async with _writing[session.id]:
-        return await _generate_report(db, session, problem)
+        token = usage.current_session.set(session.id)  # the report's tokens count towards this session
+        try:
+            return await _generate_report(db, session, problem)
+        finally:
+            usage.current_session.reset(token)
 
 
 async def _generate_report(db: Session, session: InterviewSession, problem: Problem) -> dict:
@@ -121,7 +131,7 @@ async def _generate_report(db: Session, session: InterviewSession, problem: Prob
     existing = db.get(Report, session.id)
     if existing:
         data = json.loads(existing.data_json)
-        if "did_well" in data:
+        if "moments" in data:
             return data
         db.delete(existing)  # made in an older format: write it again in the current one
         db.commit()
@@ -145,4 +155,5 @@ async def _generate_report(db: Session, session: InterviewSession, problem: Prob
 
     db.add(Report(session_id=session.id, data_json=json.dumps(data)))
     db.commit()
+    usage.log_summary(session.id, "with the report")
     return data

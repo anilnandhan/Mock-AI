@@ -16,9 +16,10 @@ def client(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(db_module, "engine", engine)
-    from app import voice
+    from app import usage, voice
 
     monkeypatch.setattr(voice, "engine", engine)
+    monkeypatch.setattr(usage, "engine", engine)  # cost records go to the test database too
     monkeypatch.setattr(main, "init_db", lambda: None)
     monkeypatch.setattr(settings, "llm_provider", "anthropic")
     monkeypatch.setattr(settings, "tts_enabled", False)  # never download or load the voice model

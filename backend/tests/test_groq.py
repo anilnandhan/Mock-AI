@@ -13,12 +13,13 @@ from app.providers import groq_provider
 from tests.test_api import client  # noqa: F401  (fixture)
 
 REPORT = {
-    "verdict": "close",
+    "verdict": "lean_hire",
     "verdict_line": "Solid.",
-    "did_well": [{"time": "01:00", "title": "Clarified", "detail": "d"}],
-    "improve": [],
-    "scores": [{"area": "approach", "score": 9, "reason": "r"}],
-    "suggestions": [],
+    "summary": "It went well.",
+    "moments": [{"time": "01:00", "kind": "strength", "what": "Clarified", "read": "Good", "stronger": ""}],
+    "scores": [{"area": "problem_solving", "score": 9, "reason": "r"}, {"area": "follow_up", "score": -1, "reason": "r"}],
+    "practise": [],
+    "intended_approach": "One pass.",
 }
 
 
@@ -58,8 +59,8 @@ def test_groq_report(groq_client, monkeypatch):
     sid = interview_with_answer(groq_client)
 
     report = groq_client.post(f"/api/sessions/{sid}/report").json()
-    assert report["verdict"] == "close"
-    assert report["scores"][0]["score"] == 4  # clamped into 1-4
+    assert report["verdict"] == "lean_hire"
+    assert [x["score"] for x in report["scores"]] == [5, 0]  # clamped into 0-5
     schema = fake.calls[0]["response_format"]["json_schema"]
     assert schema["strict"] is True
     assert "enum" not in schema["schema"]["properties"]["scores"]["items"]["properties"]["score"]

@@ -15,7 +15,7 @@ from .problems import LANGUAGES, Language, PublicProblem, all_problems, get_prob
 from .readiness import call_problem
 from .report import ReportError, generate_report
 
-from . import tts
+from . import tts, usage
 from .logging_setup import setup_logging
 
 setup_logging()
@@ -181,6 +181,13 @@ def create_session(body: CreateSessionIn, db: Session = Depends(get_db)):
 def get_session(session_id: str, db: Session = Depends(get_db)):
     session, problem = _load(db, session_id)
     return _session_out(db, session, problem)
+
+
+@app.get("/api/sessions/{session_id}/cost")
+def get_cost(session_id: str, db: Session = Depends(get_db)):
+    """What this mock cost so far, by model and speech-to-text (for us, not shown to candidates)."""
+    _load(db, session_id)
+    return usage.summary(db, session_id)
 
 
 @app.post("/api/sessions/{session_id}/offer")

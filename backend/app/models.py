@@ -53,3 +53,20 @@ class Report(SQLModel, table=True):
     session_id: str = Field(primary_key=True, foreign_key="interviewsession.id")
     data_json: str
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class UsageRecord(SQLModel, table=True):
+    """What one source (a model, or speech-to-text) used and cost in one session."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    session_id: str = Field(index=True, foreign_key="interviewsession.id")
+    source: str  # usage.SOURCES: stt, interviewer, tracker, debrief_notes, debrief, debrief_close, report
+    model: str
+    calls: int = 0
+    input_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    output_tokens: int = 0
+    seconds: float = 0.0  # speech-to-text connection time
+    cost_usd: float = 0.0
+    updated_at: datetime = Field(default_factory=utcnow)

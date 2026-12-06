@@ -10,6 +10,7 @@ import json
 import logging
 import time
 
+from . import usage
 from .config import settings
 from .problems import Problem
 from .prompts import PHASE_TARGET_MINUTES, PHASES, STATE_SCHEMA
@@ -94,6 +95,7 @@ Ren replied:
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": STATE_SCHEMA}},
         ) as stream:
             final = await stream.get_final_message()
+        usage.record_message("tracker", final)
         state = json.loads(next((b.text for b in final.content if b.type == "text"), ""))
     except Exception:  # noqa: BLE001 - a missed state update must never break the call
         log.exception("state tracking failed")

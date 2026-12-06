@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame, TTSSpeakFrame
 from pipecat.processors.aggregators.llm_context import LLMContext
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app import db as db_module
 from app import debrief, voice
@@ -19,10 +19,18 @@ from app.report import build_report_input
 from tests.test_api import client, new_session  # noqa: F401  (fixture)
 
 NOTES = {
-    "overall": "You reached the optimal idea with one hint.",
-    "did_well": [{"time": "03:10", "what": "You asked about empty input before solving."}],
-    "improve": [{"time": "12:40", "what": "You started coding before stating the complexity. Say it out loud before you type."}],
-    "suggestions": ["Practice Maximum Subarray, which uses the same best-so-far pattern."],
+    "verdict": "lean_hire",
+    "verdict_line": "Optimal solution with one hint; the follow-up needed nudges.",
+    "summary": "You found the one-pass idea after a nudge and coded it cleanly.",
+    "moments": [
+        {"time": "03:10", "kind": "strength", "what": "You asked about empty input before solving.", "read": "Good, they think about edges.", "stronger": ""},
+        {"time": "12:40", "kind": "concern", "what": "You started coding before stating the complexity.", "read": "I wasn't sure they knew the cost.", "stronger": "This is one pass, so O of n time and O of 1 space."},
+    ],
+    "scores": [
+        {"area": "problem_solving", "score": 4, "reason": "Reached the optimal idea."},
+        {"area": "follow_up", "score": 0, "reason": "No follow-up was asked."},
+    ],
+    "practise": [{"title": "Say the cost first", "why": "At 12:40 you coded before the complexity.", "drill": "State time and space before typing."}],
     "intended_approach": "Track the lowest price so far and the best profit, in one pass, O of n time and O of 1 space.",
 }
 
@@ -61,13 +69,22 @@ def said_to_ren(frames) -> list[str]:
     return [m["content"] for f in frames if isinstance(f, LLMMessagesAppendFrame) for m in f.messages]
 
 
-def cues(frames) -> list[str]:
-    return [t for t in said_to_ren(frames) if t.startswith("(Feedback, part")]
+def fake_assessment(monkeypatch, seen: list[str] | None = None, ready: asyncio.Event | None = None):
+    """The assessment without a model call (optionally held back until `ready` is set)."""
+
+    async def fake(db, session, problem):
+        if seen is not None:
+            seen.extend(m.display_text for m in db.exec(select(Message).where(Message.session_id == session.id)).all())
+        if ready is not None:
+            await ready.wait()
+        return NOTES
+
+    monkeypatch.setattr(voice, "generate_report", fake)
 
 
 def test_goodbye_offers_a_choice_and_report_hangs_up(client, monkeypatch):  # noqa: F811
     call = make_call(client, monkeypatch)
-    monkeypatch.setattr(debrief, "assess", lambda *a: _notes())
+    fake_assessment(monkeypatch)
     call._save("candidate", "user", "I would track the minimum price")
     notified: list[dict] = []
 
@@ -88,20 +105,18 @@ def test_goodbye_offers_a_choice_and_report_hangs_up(client, monkeypatch):  # no
     assert call.finished and not call.in_debrief and session_of(call).status == "ended"
 
 
-async def _notes():
-    return NOTES
-
-
-def test_debrief_gives_feedback_part_by_part_then_finish_hangs_up(client, monkeypatch):  # noqa: F811
-    """Ren congratulates, then gives what went well, what to improve and suggestions, one after another."""
+def test_debrief_is_a_conversation_with_the_assessment_then_finish_hangs_up(client, monkeypatch):  # noqa: F811
+    """Ren opens as a mentor at once, gets the assessment as a private note, and then just talks."""
     call = make_call(client, monkeypatch)
     seen: list[str] = []
+    fake_assessment(monkeypatch, seen)
+    checked: list[str] = []
 
-    async def fake_assess(session, problem, rows):
-        seen.extend(m.display_text for m in rows)
-        return NOTES
+    async def fake_closed(text):
+        checked.append(text)
+        return False
 
-    monkeypatch.setattr(debrief, "assess", fake_assess)
+    monkeypatch.setattr(debrief, "closed", fake_closed)
     call._save("candidate", "user", "I would track the minimum price")
 
     async def scenario():
@@ -111,32 +126,35 @@ def test_debrief_gives_feedback_part_by_part_then_finish_hangs_up(client, monkey
         s = session_of(call)
         assert (s.status, s.phase) == ("debrief", "debrief")
         assert any(isinstance(f, TTSSpeakFrame) and f.text == debrief.OPENING for f in call.task.frames)
-        assert cues(call.task.frames) == []  # nothing until the opening has been spoken
+        assert "interviewer hat" in debrief.OPENING and debrief.OPENING.endswith("how do you feel it went?")
 
         assert call._after_reply(debrief.OPENING, interrupted=False) == "opening"
         for _ in range(5):
             await REAL_SLEEP(0)
-        texts = said_to_ren(call.task.frames)
-        assert any("Practice Maximum Subarray" in t for t in texts)  # the notes reached Ren first
-        assert len(cues(call.task.frames)) == 1 and "part 1 of 3" in cues(call.task.frames)[0]
+        notes = [t for t in said_to_ren(call.task.frames) if t.startswith("(Your private assessment")]
+        assert len(notes) == 1 and "Verdict: lean hire." in notes[0]
+        assert "A stronger answer: This is one pass" in notes[0] and "follow-up reasoning not reached" in notes[0]
+        assert call.notes_sent
 
-        assert call._after_reply("You clarified well.", interrupted=False) == "feedback"
-        for _ in range(5):
-            await REAL_SLEEP(0)
-        assert "part 2 of 3" in cues(call.task.frames)[-1]
-        assert call._after_reply("Work on stating complexity.", interrupted=False) == "feedback"
-        for _ in range(5):
-            await REAL_SLEEP(0)
-        assert "part 3 of 3" in cues(call.task.frames)[-1]
-        assert not call.feedback_left
+        # Their reply goes to Ren as it is: no cue, no "not ready" note.
+        context = LLMContext(messages=[{"role": "user", "content": "I think it went okay."}])
+        call.annotate_latest(context)
+        said = context.get_messages()[-1]["content"]
+        assert "I think it went okay." in said and debrief.NOT_READY not in said and "(Feedback" not in said
+
+        assert call._after_reply("That's a fair read. Here's how it looked from my side.", interrupted=False) == "close_check"
+        await REAL_SLEEP(0)
+        assert checked == ["That's a fair read. Here's how it looked from my side."]
 
     asyncio.run(scenario())
     assert call.in_debrief and not call.finished
     assert "I would track the minimum price" in seen
 
-    # Rejoining the debrief rebuilds the conversation with the notes.
-    history = [m["content"] for m in call._history()]
-    assert any("chose to talk through their feedback" in h for h in history) and any("at 03:10" in h for h in history)
+    # Rejoining the debrief rebuilds the conversation with the assessment.
+    rejoined = voice.InterviewCall(call.session_id, call.problem, connection=None)
+    history = [m["content"] for m in rejoined._history()]
+    assert any("chose to talk it through" in h for h in history) and any("at 03:10 (strength)" in h for h in history)
+    assert rejoined.notes_sent
 
     async def finish():
         await call.send_event("debrief_end")
@@ -148,35 +166,28 @@ def test_debrief_gives_feedback_part_by_part_then_finish_hangs_up(client, monkey
     assert isinstance(call.task.frames[-1], EndFrame)
 
 
-def test_cutting_in_during_feedback_answers_and_finishes_that_part_in_one_reply(client, monkeypatch):  # noqa: F811
+def test_reply_before_the_assessment_is_ready_tells_ren_to_wait(client, monkeypatch):  # noqa: F811
     call = make_call(client, monkeypatch)
-    monkeypatch.setattr(debrief, "assess", lambda *a: _notes())
+    ready = asyncio.Event()
+    fake_assessment(monkeypatch, ready=ready)
     call._save("candidate", "user", "hello")
 
     async def scenario():
         call.choosing = True
         await call.choose("debrief")
         call._after_reply(debrief.OPENING, interrupted=False)
-        for _ in range(5):
-            await REAL_SLEEP(0)
-        assert call.feedback_part == "did_well"
-        # The candidate talks over Ren: no next part while they speak.
-        call.candidate_talking = True
-        assert call._after_reply("You clarified", interrupted=True) == "feedback"
-        assert call.feedback_left[0] == "did_well" and call.feedback_part is None
-        call.candidate_talking = False
-        # Their question arrives: Ren is told to answer it and finish the part in the same reply.
-        context = LLMContext(messages=[{"role": "user", "content": "Why does that matter?"}])
+        await REAL_SLEEP(0)
+        context = LLMContext(messages=[{"role": "user", "content": "Pretty rough, honestly."}])
         call.annotate_latest(context)
-        asked = context.get_messages()[-1]["content"]
-        assert "Why does that matter?" in asked and "part 1 of 3" in asked and "cut you off" in asked
-        assert call.feedback_part == "did_well" and call.feedback_left == ["improve", "suggestions"]
-        # After that reply she goes straight on to the next part, not the same one again.
-        assert call._after_reply("Good question. And to finish: ...", interrupted=False) == "feedback"
+        assert debrief.NOT_READY in context.get_messages()[-1]["content"]
+
+        ready.set()
         for _ in range(5):
             await REAL_SLEEP(0)
-        assert "part 2 of 3" in cues(call.task.frames)[-1]
-        assert sum("part 1 of 3" in c for c in cues(call.task.frames)) == 1
+        assert call.notes_sent
+        context = LLMContext(messages=[{"role": "user", "content": "The follow-up."}])
+        call.annotate_latest(context)
+        assert debrief.NOT_READY not in context.get_messages()[-1]["content"]
 
     asyncio.run(scenario())
 
@@ -229,7 +240,7 @@ def test_debrief_turn_text_has_no_clock_hints_or_code():
 
 
 def test_report_keeps_the_debrief_apart(client):  # noqa: F811
-    """The debrief is shown to the report model separately, not as part of the interview."""
+    """The assessment reads the interview only, not the debrief after it."""
     sid = new_session(client)
     with Session(db_module.engine) as db:
         rows = [
@@ -244,7 +255,11 @@ def test_report_keeps_the_debrief_apart(client):  # noqa: F811
     transcript = text[text.index("<transcript>"):text.index("</transcript>")]
     assert "Can it be empty?" in transcript and "How do I get faster?" not in transcript and "debrief" not in transcript
     assert "duration: 10:00" in text
-    assert "<debrief_conversation>" in text and "[10:40] Candidate: How do I get faster?" in text
+    assert "how it ended: the interviewer closed it" in text
+
+    rows.insert(1, Message(session_id=sid, role="user", content_json='""', kind="event", display_text="[end_early]", phase="clarify", elapsed_seconds=70))
+    assert "how it ended: the candidate pressed End" in build_report_input(session, get_problem("best-time-to-buy-sell-stock"), rows)
+    assert "How do I get faster?" not in text  # the assessment is made before the debrief
 
 
 def test_close_check_reads_the_model_answer(monkeypatch):
@@ -311,7 +326,7 @@ def test_two_report_requests_at_once_make_one_report(client, monkeypatch):  # no
         async def generate_json(self, *args):
             calls.append(1)
             await REAL_SLEEP(0.05)
-            return {"did_well": [], "verdict": "close"}
+            return {"moments": [], "verdict": "lean_hire"}
 
     monkeypatch.setattr(report_module, "get_provider", lambda _name: FakeProvider())
 
