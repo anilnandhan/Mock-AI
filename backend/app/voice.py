@@ -27,8 +27,11 @@ from pipecat.frames.frames import (
     InterruptionFrame,
     LLMMarkerResponseFrame,
     LLMMessagesAppendFrame,
+    MetricsFrame,
     TTSSpeakFrame,
 )
+from pipecat.metrics.metrics import LLMUsageMetricsData
+from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -58,7 +61,7 @@ from pipecat.turns.user_turn_strategies import (
     UserTurnStrategiesParams,
 )
 
-from . import debrief, tts
+from . import debrief, tts, usage
 from .config import settings
 from .db import engine
 from .interviewer import (
@@ -76,6 +79,7 @@ from .problems import Problem
 from .prompts import interviewer_system_prompt
 from .providers import DEFAULT_MODELS
 from .readiness import call_problem
+from .report import generate_report
 from .tracker import track
 
 log = logging.getLogger("app.voice")
@@ -202,9 +206,13 @@ def _make_stt(keyterms: list[str]):
     )
 
 
+def _interviewer_model() -> str:
+    return (settings.llm_provider == "anthropic" and settings.interviewer_model) or DEFAULT_MODELS["anthropic"]["interviewer"]
+
+
 def _make_llm(system: str):
     """Ren is always Claude in the live call (LLM_PROVIDER only changes the report model)."""
-    model = (settings.llm_provider == "anthropic" and settings.interviewer_model) or DEFAULT_MODELS["anthropic"]["interviewer"]
+    model = _interviewer_model()
     from pipecat.services.anthropic.llm import AnthropicLLMService
 
     return AnthropicLLMService(
@@ -310,6 +318,34 @@ class ReplyLogger(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+class UsageObserver(BaseObserver):
+    """Records the tokens of each of Ren's replies (the interview, then the debrief) for the cost log."""
+
+    def __init__(self, call: "InterviewCall", model: str):
+        super().__init__()
+        self._call = call
+        self._model = model
+        self._seen: set[int] = set()  # an observer sees a frame once per hop
+
+    async def on_push_frame(self, data: FramePushed):
+        frame = data.frame
+        if not isinstance(frame, MetricsFrame) or frame.id in self._seen:
+            return
+        self._seen.add(frame.id)
+        for d in frame.data:
+            if isinstance(d, LLMUsageMetricsData):
+                u = d.value
+                usage.record_tokens(
+                    "debrief" if self._call.in_debrief else "interviewer",
+                    d.model or self._model,
+                    input_tokens=u.prompt_tokens or 0,
+                    cache_write=u.cache_creation_input_tokens or 0,
+                    cache_read=u.cache_read_input_tokens or 0,
+                    output_tokens=u.completion_tokens or 0,
+                    session_id=self._call.session_id,
+                )
+
+
 class TurnContextAdder(FrameProcessor):
     """Adds the turn context (time, phase, changed code) to each new candidate message.
 
@@ -362,12 +398,9 @@ class InterviewCall:
         # After the goodbye the candidate chooses: talk it through with Ren, or read the report.
         self.choosing = False
         self.choice_started = 0.0
-        self.notes_task: asyncio.Task | None = None  # Ren's debrief notes, started at the goodbye
-        self.notes_sent = False
-        self.feedback_left: list[str] = []  # parts of the feedback still to give (debrief.FEEDBACK_PARTS)
-        self.feedback_part: str | None = None  # the part Ren is giving now
-        self.resumed_part: str | None = None  # a part she was cut off in, to finish next
-        self.feedback_lock = asyncio.Lock()
+        # The assessment (report.py): the written report and Ren's debrief notes, started at the goodbye.
+        self.notes_task: asyncio.Task | None = None
+        self.notes_sent = False  # the assessment has reached Ren's conversation
         self.candidate_talking = False
 
     # ---- database -------------------------------------------------------------------
@@ -409,6 +442,7 @@ class InterviewCall:
                 messages.append({"role": "user", "content": build_turn_text_debrief_start()})
             elif m.display_text == "[debrief_notes]" and m.meta_json:
                 messages.append({"role": "user", "content": debrief.notes_text(json.loads(m.meta_json))})
+                self.notes_sent = True
         return messages
 
     # ---- what Ren is told -------------------------------------------------------------
@@ -423,17 +457,10 @@ class InterviewCall:
         text = last["content"]
         if text.startswith(TURN_CONTEXT_TAG) or text.startswith("("):
             return  # already annotated, or a system note
-        last["content"] = self._with_resume(self._turn_text("message", text))
-
-    def _with_resume(self, content: str) -> str:
-        """If they cut Ren off mid-feedback, she answers them and finishes that part in the same reply."""
-        part = self.resumed_part
-        if not self.in_debrief or not part or self.feedback_part or not self.feedback_left or self.feedback_left[0] != part:
-            return content
-        self.feedback_left.pop(0)
-        self.feedback_part, self.resumed_part = part, None
-        log.info("[%s] feedback: %s (resumed after their question)", self.sid, part)
-        return content + "\n" + debrief.feedback_text(part, resumed=True)
+        content = self._turn_text("message", text)
+        if self.in_debrief and not self.notes_sent:
+            content += "\n" + debrief.NOT_READY
+        last["content"] = content
 
     def _hints(self, db: Session) -> HintState:
         """The hints Ren has given (from the tracker's records) and the candidate's turns since."""
@@ -620,20 +647,25 @@ class InterviewCall:
             self.notes_task = asyncio.create_task(self._prepare_notes(), name=f"debrief-notes-{self.sid}")
 
     async def _prepare_notes(self) -> dict | None:
-        with Session(engine) as db:
-            session = self._session(db)
-            rows = list(db.exec(select(Message).where(Message.session_id == self.session_id).order_by(Message.id)).all())
-        return await debrief.assess(session, self.problem, rows)
+        """The assessment, saved as the report; None if it failed (Ren can still talk, the page can retry)."""
+        started = time.monotonic()
+        try:
+            with Session(engine) as db:
+                data = await generate_report(db, self._session(db), self.problem)
+        except Exception:  # noqa: BLE001
+            log.exception("[%s] assessment failed", self.sid)
+            return None
+        log.info("[%s] assessment ready in %.1fs", self.sid, time.monotonic() - started)
+        return data
 
     async def _start_debrief(self) -> None:
-        """Switch Ren to mentor: speak her opening at once, then give the feedback part by part."""
+        """Switch Ren to mentor: she speaks her opening at once, then it is a conversation."""
         if self.in_debrief or not self.task:
             return
         self.in_debrief = True
         self.ending, self.end_reason = False, None
         self.silence_checks = 0
         self.debrief_started = self.last_candidate = self.last_activity = time.monotonic()
-        self.feedback_left = list(debrief.FEEDBACK_PARTS)
         self._start_notes()
         with Session(engine) as db:
             session = self._session(db)
@@ -654,35 +686,19 @@ class InterviewCall:
             ]
         )
 
-    async def _continue_feedback(self, after_reply: bool = False) -> None:
-        """Give the next part of the feedback, unless the candidate is talking (their answer comes first)."""
-        async with self.feedback_lock:
-            if not self.feedback_left or self.feedback_part or self.debrief_opening:
-                return
-            if not self.notes_sent and self.notes_task:
-                notes = await self.notes_task
-                self.notes_sent = True
-                if notes and not self.finished and self.task:
-                    self._save("event", "user", "[debrief_notes]", meta=notes)
-                    await self.task.queue_frames(
-                        [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.notes_text(notes)}], run_llm=False)]
-                    )
-            if after_reply:
-                mark = time.monotonic()
-                await asyncio.sleep(1.2)  # room to jump in before Ren goes on
-                if self.last_candidate > mark:
-                    return
-            if self.finished or self.ending or self.bot_speaking or self.candidate_talking or not self.task:
-                return
-            if not self.feedback_left or self.feedback_part:
-                return
-            part = self.feedback_left.pop(0)
-            resumed, self.resumed_part = part == self.resumed_part, None
-            self.feedback_part = part
-            log.info("[%s] feedback: %s%s", self.sid, part, " (resumed)" if resumed else "")
-            await self.task.queue_frames(
-                [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.feedback_text(part, resumed)}], run_llm=True)]
-            )
+    async def _send_notes(self) -> None:
+        """Once the assessment is ready, add it to Ren's conversation (it runs in the background)."""
+        if self.notes_sent or not self.notes_task:
+            return
+        notes = await self.notes_task
+        if self.notes_sent or not notes or self.finished or not self.task:
+            return
+        self.notes_sent = True
+        self._save("event", "user", "[debrief_notes]", meta=notes)
+        log.info("[%s] assessment reached Ren", self.sid)
+        await self.task.queue_frames(
+            [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.notes_text(notes)}], run_llm=False)]
+        )
 
     async def _check_debrief_closed(self, text: str) -> None:
         if await debrief.closed(text):
@@ -701,17 +717,8 @@ class InterviewCall:
         if self.in_debrief:
             if self.debrief_opening:
                 self.debrief_opening = False
-                asyncio.create_task(self._continue_feedback())
+                asyncio.create_task(self._send_notes())
                 return "opening"
-            if self.feedback_part:
-                part, self.feedback_part = self.feedback_part, None
-                if interrupted:  # finish this part after answering them
-                    self.feedback_left.insert(0, part)
-                    self.resumed_part = part
-            if self.feedback_left:
-                if not interrupted:
-                    asyncio.create_task(self._continue_feedback(after_reply=True))
-                return "feedback"
             asyncio.create_task(self._check_debrief_closed(text))
             return "close_check"
         asyncio.create_task(self._track(text, message_id))
@@ -798,6 +805,7 @@ class InterviewCall:
             webrtc_connection=self.connection,
             params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
         )
+        usage.current_session.set(self.session_id)  # model calls made during the call count towards it
         system = interviewer_system_prompt(self.problem, settings.interview_minutes, self.language)
         llm = _make_llm(system)
 
@@ -832,7 +840,7 @@ class InterviewCall:
         self.task = task = PipelineWorker(
             pipeline,
             params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
-            observers=[latency],
+            observers=[latency, UsageObserver(self, _interviewer_model())],
             idle_timeout_secs=None,
         )
 
@@ -890,6 +898,9 @@ class InterviewCall:
             log.info("[%s] candidate connected (speech-to-text: %s)", self.sid, settings.stt_provider)
             await self._send_state()
             await self.send_event("reconnected" if self.rejoining else "start")
+            if self.in_debrief and not self.notes_sent:  # rejoined before the assessment reached Ren
+                self._start_notes()
+                asyncio.create_task(self._send_notes())
 
         @transport.event_handler("on_client_disconnected")
         async def on_disconnected(_transport, _client):
@@ -921,6 +932,7 @@ class InterviewCall:
                 log.warning("[%s] unknown client message %r", self.sid, msg.type)
 
         watcher = asyncio.create_task(self._watch(), name=f"watch-{self.sid}")
+        stt_opened = time.monotonic()  # speech-to-text is billed for as long as its connection is open
         try:
             runner = WorkerRunner(handle_sigint=False)
             await runner.add_workers(task)
@@ -935,4 +947,6 @@ class InterviewCall:
             watcher.cancel()
             if _calls.get(self.session_id) is self:
                 del _calls[self.session_id]
+            usage.record_stt(self.session_id, time.monotonic() - stt_opened)
+            usage.log_summary(self.session_id, "for the call")
             log.info("[%s] call closed", self.sid)

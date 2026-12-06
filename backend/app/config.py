@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     stt_provider: Literal["assemblyai", "deepgram"] = "assemblyai"
     assemblyai_api_key: str | None = None
     deepgram_api_key: str | None = None
+    # USD per hour of speech-to-text connection, for the cost log (AssemblyAI's real-time model).
+    stt_price_per_hour: float = 0.45
     # After a pause, Ren first judges whether the candidate actually finished
     # (mid-sentence or "let me think" means she keeps listening).
     filter_incomplete_turns: bool = True
@@ -47,8 +49,6 @@ class Settings(BaseSettings):
 
     # The mentor debrief: after the goodbye, Ren talks with the candidate about how it went.
     debrief_enabled: bool = True
-    # Reads the whole interview and picks a strength, one thing to work on, and a tip.
-    debrief_model: str = "claude-sonnet-5-5"
     # The debrief closes after this long, or after this long with nothing from the candidate.
     debrief_minutes: int = 10
     debrief_idle_seconds: float = 180.0

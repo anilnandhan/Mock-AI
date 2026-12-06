@@ -6,6 +6,7 @@ from typing import Any
 
 import anthropic
 
+from .. import usage
 from ..config import settings
 from .base import ProviderError
 
@@ -54,6 +55,7 @@ class AnthropicProvider:
         ) as stream:
             final = await stream.get_final_message()
         _log_usage("report", self.report_model, final, started)
+        usage.record_message("report", final)
         if final.stop_reason == "refusal":
             raise ProviderError("The report could not be generated for this interview.")
         if final.stop_reason == "max_tokens":

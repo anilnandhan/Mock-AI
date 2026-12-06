@@ -149,8 +149,8 @@ def _debrief_turn_text(event: TurnEvent, text: str) -> str:
         lines.append(f"<candidate_typed>\n{text.strip()}\n</candidate_typed>")
     elif event == "debrief_start":
         lines.append(
-            "(The interview is over and the candidate chose to talk through their feedback. You opened the debrief "
-            "with the next message. Your private notes on how they did follow, then cues for each part of the feedback.)"
+            "(The interview is over and the candidate chose to talk it through. From now on you are their mentor, "
+            "not their interviewer. Your fixed opening line follows; your private assessment of the interview follows that.)"
         )
     elif event == "reconnected":
         lines.append("(The candidate's connection dropped during the debrief and they have rejoined. Welcome them back in one short sentence and continue.)")

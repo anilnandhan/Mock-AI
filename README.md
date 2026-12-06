@@ -103,10 +103,11 @@ The interview is a live voice call run by [Pipecat](https://github.com/pipecat-a
 - **Dropped connection or page reload**: click **Rejoin interview**; Ren gets the conversation and your code back and carries on.
 - The screen is laid out like a video call: the shared editor in the middle (in your language), Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. There is no camera; your tile lights up green while you talk.
 - **Your feedback.** After Ren's goodbye you choose how to get your feedback: **Talk it through with Ren** or **Read the report** (the report is picked if you don't choose within a minute).
-- **Debrief.** Ren becomes your mentor. She congratulates you, then goes through what you did well, what to improve, and suggestions, one part after another. Talk over her any time to ask something; she answers, then carries on. After that, ask anything (she can now explain the intended approach). A quick model call prepares her notes from the whole interview as soon as the interview ends (`backend/app/debrief.py`). Press **Finish debrief** any time; it also closes after 10 minutes, or 3 minutes of silence.
-- **Report.** Short enough to read in a minute: what you did well and what you can improve (each with the time it happened), scores with a one-line reason each, and suggestions for before your next mock. There's no transcript and no code walkthrough. Reports made in the older format are rewritten in this one when opened.
+- **One assessment.** As soon as Ren says goodbye, the report model reviews the whole interview once (`backend/app/report.py`). That assessment is both your written report and Ren's private notes for the debrief, so the two always agree.
+- **Debrief.** Ren takes off the interviewer hat and becomes your mentor: someone who was in the room and saw it from the interviewer's side. She asks how you felt it went, gives her honest read (the verdict, and a number if you ask), goes through the moments that mattered one at a time, lets you try a stronger answer on the spot, and ends with the one thing to practise. It's a conversation, so steer it anywhere, including how to solve the problem (`backend/app/debrief.py`, and the debrief section of `backend/app/prompts.py`). Press **Finish debrief** any time; it also closes after 10 minutes, or 3 minutes of silence.
+- **Report.** Two parts. *How an interviewer would see it*: the verdict (no hire to hire), a short summary, the moments that mattered with what the interviewer was thinking (and a stronger answer for each concern), and scores out of 5. *What to practise*: one to three things, each with a drill. There's no transcript and no code walkthrough. Reports made in an older format are rewritten in this one when opened.
 
-Reports are **off by default** while we test the conversation (each one is a paid call to the report model). To turn them on, create `frontend/.env.local` with `VITE_ENABLE_REPORTS=true` and restart `npm run dev`.
+The report page is **off by default** while we test the conversation. The assessment behind it is still made at every goodbye, because Ren needs it for the debrief. To turn them on, create `frontend/.env.local` with `VITE_ENABLE_REPORTS=true` and restart `npm run dev`.
 
 ### Settings in `backend/.env`
 
@@ -146,8 +147,19 @@ Useful things to search for:
 | `state phase=` | The tracker's record after Ren's reply: phase, hint, interview over, note |
 | `call:` | Browser side of the call: joined, disconnected, mic problems |
 | `pipecat` | Warnings and errors from the voice pipeline |
+| `cost for the call` / `cost with the report` | What the mock cost so far, by part (speech-to-text, Ren, tracker, debrief, report) |
 
 Set `LOG_LEVEL=DEBUG` in `backend/.env` to also log Pipecat's own detailed output (prompts, every frame, per-turn delay breakdown). Browser events are also in the browser console, prefixed `[mock-ai]`.
+
+### What a mock costs
+
+Every model call and the speech-to-text time are recorded per interview, with their cost. See the breakdown at `GET /api/sessions/<id>/cost` (for us; candidates never see it):
+
+```bash
+curl -s localhost:8000/api/sessions/<id>/cost | python3 -m json.tool
+```
+
+Prices live in `PRICES` in `backend/app/usage.py` (per model) and `STT_PRICE_PER_HOUR` in `.env`. Update them when the providers change their prices. A full 45-minute mock with a debrief and report costs roughly $0.85-0.90.
 
 ## Tests
 
@@ -166,8 +178,8 @@ backend/
   app/tracker.py       records phase, hints and notes after each of Ren's replies
   app/interviewer.py   what Ren is told each turn (time, phase, code)
   app/prompts.py       interviewer + report instructions, tool and schema
-  app/report.py        end-of-interview grading
-  app/debrief.py       the mentor debrief after the interview
+  app/report.py        the assessment: written report and Ren's debrief notes
+  app/debrief.py       the mentor debrief after the interview (uses the assessment)
   app/providers/       Anthropic and Groq for the report
   app/tts.py           downloads Ren's voice (Kokoro)
   problems/*.json      problem bank (public + private interviewer notes)

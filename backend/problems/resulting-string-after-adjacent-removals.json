@@ -1,0 +1,101 @@
+{
+  "id": "resulting-string-after-adjacent-removals",
+  "title": "Resulting String After Adjacent Removals",
+  "topic": "stack",
+  "difficulty": "medium",
+  "statement": "You are given a string s of lowercase English letters.\n\nWhile the string has two adjacent characters that are consecutive in the alphabet (in either order, such as 'a' and 'b', or 'b' and 'a'), remove the leftmost such pair and close the gap.\n\nThe alphabet is circular, so 'a' and 'z' also count as consecutive.\n\nReturn the string that is left when no more removals are possible.",
+  "examples": [
+    {
+      "input": "s = \"abc\"",
+      "output": "\"c\"",
+      "explanation": "Remove \"ab\", leaving \"c\". Nothing else can be removed."
+    },
+    {
+      "input": "s = \"adcb\"",
+      "output": "\"\"",
+      "explanation": "Remove \"dc\", leaving \"ab\". Then remove \"ab\", leaving an empty string."
+    },
+    {
+      "input": "s = \"zadb\"",
+      "output": "\"db\"",
+      "explanation": "Remove \"za\" (the alphabet wraps around), leaving \"db\". Nothing else can be removed."
+    }
+  ],
+  "constraints": [
+    "1 <= s.length <= 10^5",
+    "s consists only of lowercase English letters"
+  ],
+  "starter_code": {
+    "cpp": "#include <string>\nusing namespace std;\n\nclass Solution {\npublic:\n    string resultingString(string s) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public String resultingString(String s) {\n        \n    }\n}\n",
+    "python": "class Solution:\n    def resultingString(self, s: str) -> str:\n        \n"
+  },
+  "reference_solution": "string resultingString(string s) {\n    string st;  // used as a stack: holds the kept characters so far\n    for (char c : s) {\n        if (!st.empty()) {\n            int d = abs(st.back() - c);\n            if (d == 1 || d == 25) {  // consecutive, including 'a'/'z'\n                st.pop_back();\n                continue;\n            }\n        }\n        st.push_back(c);\n    }\n    return st;\n}",
+  "optimal_complexity": "O(n) time, O(n) extra space for the stack (the output itself)",
+  "acceptable_approaches": [
+    "One pass with a stack: for each character, pop the top if the two are consecutive (difference 1 or 25), otherwise push. The stack never holds a removable pair, so the new character and the top always form the leftmost removable pair.",
+    "Building the answer in a string or StringBuilder used as a stack is the same idea",
+    "Simulating literally (scan for the leftmost pair, erase, rescan) is correct but O(n^2) and too slow for n = 10^5; acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "\"abc\"",
+      "expected": "\"c\"",
+      "why": "the leftmost pair must go first; removing \"bc\" would wrongly leave \"a\""
+    },
+    {
+      "input": "\"adcb\"",
+      "expected": "\"\"",
+      "why": "a removal makes two new characters adjacent, and they can be removed too"
+    },
+    {
+      "input": "\"az\"",
+      "expected": "\"\"",
+      "why": "circular alphabet: 'a' and 'z' are consecutive in either order (difference 25)"
+    },
+    {
+      "input": "\"aa\"",
+      "expected": "\"aa\"",
+      "why": "equal letters are not consecutive"
+    },
+    {
+      "input": "\"ac\"",
+      "expected": "\"ac\"",
+      "why": "letters two apart are not consecutive"
+    },
+    {
+      "input": "\"a\"",
+      "expected": "\"a\"",
+      "why": "single character; nothing to remove"
+    },
+    {
+      "input": "\"bab\"",
+      "expected": "\"b\"",
+      "why": "\"ba\" is removed first, then the last 'b' has nothing to pair with"
+    }
+  ],
+  "clarifying_questions": [
+    "Does order matter, so 'b' then 'a' counts as well as 'a' then 'b'? (Yes, either order.)",
+    "Do 'a' and 'z' count as consecutive? (Yes, the alphabet wraps around.)",
+    "Do equal letters like \"aa\" count? (No, only letters one apart.)",
+    "After a removal, can the characters that become neighbours be removed? (Yes, keep going until no pair is left.)",
+    "Can the result be empty? (Yes, return an empty string.)"
+  ],
+  "hints": [
+    "After you remove a pair, which characters can become newly adjacent? Is it anywhere in the string, or only near the gap?",
+    "Process the string left to right, keeping the characters that survived so far. When a new character arrives, which single character could it pair with?",
+    "Use a stack: if the new character and the top are consecutive (difference 1, or 25 for 'a' and 'z'), pop the top; otherwise push the new character."
+  ],
+  "follow_ups": [
+    "Why does the stack give the same result as always removing the leftmost pair?",
+    "Would the answer change if you always removed the rightmost pair instead?",
+    "What if a pair could be removed only when the letters are in increasing order ('a' then 'b', not 'b' then 'a')?"
+  ],
+  "common_mistakes": [
+    "Forgetting the circular case: checking only abs(x - y) == 1 and missing 'a'/'z' (difference 25)",
+    "Repeatedly erasing from the middle of the string, which is O(n^2) and times out for n = 10^5",
+    "Doing a single left-to-right pass without re-checking the new neighbours after a removal",
+    "Treating equal letters as consecutive",
+    "Building the result with repeated string concatenation in Java instead of a StringBuilder"
+  ]
+}

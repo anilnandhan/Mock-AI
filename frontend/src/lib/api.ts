@@ -46,25 +46,32 @@ export type CallState = {
 }
 
 export type ScoreArea =
-  | 'problem_understanding'
-  | 'approach'
-  | 'complexity'
-  | 'code_quality'
+  | 'problem_solving'
+  | 'coding'
   | 'testing'
+  | 'follow_up'
   | 'communication'
+  | 'clarifying'
 
-export type Verdict = 'below_bar' | 'close' | 'at_bar'
+export type Verdict = 'no_hire' | 'lean_no_hire' | 'lean_hire' | 'hire' | 'not_enough'
 
-/** One thing the candidate did well, or one to improve, tied to a moment. */
-export type ReportPoint = { time: string; title: string; detail: string }
+/** A moment that mattered, and how it came across to the interviewer. */
+export type Moment = {
+  time: string
+  kind: 'strength' | 'concern'
+  what: string
+  read: string
+  stronger: string
+}
 
+/** The mentor's assessment: the written report (Ren uses the same one in the debrief). */
 export type ReportData = {
   verdict: Verdict
   verdict_line: string
-  did_well: ReportPoint[]
-  improve: ReportPoint[]
-  scores: { area: ScoreArea; score: 1 | 2 | 3 | 4; reason: string }[]
-  suggestions: { kind: 'habit' | 'practice'; lead: string; text: string }[]
+  summary: string
+  moments: Moment[]
+  scores: { area: ScoreArea; score: number; reason: string }[] // 1-5; 0 = not reached
+  practise: { title: string; why: string; drill: string }[]
 }
 
 async function json<T>(res: Response): Promise<T> {

@@ -109,7 +109,8 @@ export default function Interview({ sessionId }: { sessionId: string }) {
   }, [confirmingEnd])
   const [now, setNow] = useState(Date.now())
   // Call layout: side panels and captions.
-  const [showProblem, setShowProblem] = useState(() => loadFlag('mock-ai:show-problem', true))
+  // The problem always starts open: hiding it in one mock shouldn't hide it in the next.
+  const [showProblem, setShowProblem] = useState(true)
   const [showChat, setShowChat] = useState(() => loadFlag('mock-ai:show-chat', false))
   const [captions, setCaptions] = useState(() => loadFlag('mock-ai:captions', true))
 
@@ -358,12 +359,12 @@ export default function Interview({ sessionId }: { sessionId: string }) {
 
   function togglePanel(which: 'problem' | 'chat' | 'captions') {
     const [value, set, key] = {
-      problem: [showProblem, setShowProblem, 'mock-ai:show-problem'],
+      problem: [showProblem, setShowProblem, null],
       chat: [showChat, setShowChat, 'mock-ai:show-chat'],
       captions: [captions, setCaptions, 'mock-ai:captions'],
-    }[which] as [boolean, (v: boolean) => void, string]
+    }[which] as [boolean, (v: boolean) => void, string | null]
     set(!value)
-    saveFlag(key, !value)
+    if (key) saveFlag(key, !value)
   }
 
   const onEditorMount: OnMount = () => {}
@@ -460,12 +461,12 @@ export default function Interview({ sessionId }: { sessionId: string }) {
           <div className="choice-buttons">
             <button className="primary big" onClick={() => chooseFeedback('debrief')} autoFocus>
               Talk it through with Ren
-              <span>She'll go through what went well, what to improve and suggestions. Ask anything as you go.</span>
+              <span>Ren drops the interviewer role and talks it through with you as your mentor: how it came across, and what to practise.</span>
             </button>
             {REPORTS_ENABLED && (
               <button className="big" onClick={() => chooseFeedback('report')}>
                 Read the report
-                <span>The same feedback in writing, with scores. Ready in about a minute.</span>
+                <span>The same feedback in writing, with scores and drills.</span>
               </button>
             )}
           </div>
