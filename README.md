@@ -115,7 +115,8 @@ The report page is **off by default** while we test the conversation. The assess
 |---|---|---|
 | `STT_PROVIDER` | `assemblyai` | Or `deepgram` (Deepgram Flux, needs `DEEPGRAM_API_KEY`). AssemblyAI won our comparison; see `prototype/voice/` |
 | `FILTER_INCOMPLETE_TURNS` | `true` | `false` makes Ren answer every pause, even mid-sentence |
-| `SILENCE_CHECK_SECONDS` | `60` | Seconds of silence and no typing before Ren checks in; each further check-in waits twice as long |
+| `SILENCE_CHECK_SECONDS` | intro/clarify 120, approach 90, code 120, dry run/follow-up 60 | Seconds of silence and no typing before Ren checks in, by phase (JSON); each further check-in waits twice as long |
+| `SILENCE_CHECK_DEFAULT_SECONDS` | `60` | The same for any phase not listed |
 | `INTERVIEWER_MODEL` | `claude-sonnet-5-5` | Ren is always Claude in the call |
 | `TRACKER_MODEL` | `claude-haiku-5-5` | Records phase, hints and notes after each of Ren's replies |
 | `LLM_PROVIDER` / `REPORT_MODEL` | `anthropic` / `claude-opus-5-5` | Set `LLM_PROVIDER=groq` for cheap reports (`openai/gpt-oss-120b`) while testing |

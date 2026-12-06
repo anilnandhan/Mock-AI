@@ -16,6 +16,8 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from sqlmodel import Session, select
 
@@ -55,9 +57,13 @@ from pipecat.turns.user_turn_completion import UserTurnCompletionConfig
 from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator, _LookaheadState
 from pipecat.workers.runner import WorkerRunner
+from pipecat.turns.user_stop.llm_turn_completion_user_turn_stop_strategy import (
+    LLMTurnCompletionUserTurnStopStrategy,
+)
 from pipecat.turns.user_turn_strategies import (
     FilterIncompleteUserTurnStrategies,
     MergeMode,
+    UserTurnStrategies,
     UserTurnStrategiesParams,
 )
 
@@ -141,6 +147,51 @@ TURN_COMPLETION = UserTurnCompletionConfig(
         "Do not call any tool."
     ),
 )
+
+class CodingAwareTurnGate(LLMTurnCompletionUserTurnStopStrategy):
+    """Pipecat's turn-completion gate, tuned for a candidate who is coding.
+
+    After Ren answers [mid] or [wait], Pipecat waits a few seconds and then asks her to
+    nudge the candidate ("Mm-hm, go on" / "take your time"). Two changes:
+    - The wait counts from the candidate's last speech or keystroke, so it never runs
+      out while they are typing.
+    - While they code there is no nudge at all: the turn just ends (their words are
+      already saved), and the regular silence check, which also watches typing, checks in
+      if they go quiet for a long time.
+    """
+
+    def __init__(self, *, last_active: Callable[[], float], coding: Callable[[], bool], **kwargs):
+        super().__init__(**kwargs)
+        self._last_active = last_active
+        self._coding = coding
+
+    async def _reprompt_handler(self, timeout: float, prompt: str):
+        started = time.monotonic()
+        while (left := timeout - (time.monotonic() - max(started, self._last_active()))) > 0:
+            await asyncio.sleep(left)
+        self._reprompt_task = None
+        await self.report_user_turn_stopped()
+        if self._coding():
+            log.debug("candidate quiet after thinking aloud while coding: no nudge")
+            return
+        # As in Pipecat: words heard after the turn's inference get an answer of their own.
+        if not self._awaited:
+            await self.push_frame(LLMMessagesAppendFrame(messages=[{"role": "developer", "content": prompt}], run_llm=True))
+
+
+@dataclass
+class CodingAwareTurnStrategies(FilterIncompleteUserTurnStrategies):
+    """FilterIncompleteUserTurnStrategies with CodingAwareTurnGate as its gate."""
+
+    last_active: Callable[[], float] | None = None
+    coding: Callable[[], bool] | None = None
+
+    def __post_init__(self):
+        UserTurnStrategies.__post_init__(self)
+        gate = CodingAwareTurnGate(config=self.config, last_active=self.last_active, coding=self.coding)
+        self.stop = [*(self.stop or []), gate]
+        self._stop_extension = [*(self._stop_extension or []), gate]
+
 
 def build_turn_text_debrief_start() -> str:
     """What Ren is told as the debrief starts (her fixed opening line follows it)."""
@@ -546,6 +597,11 @@ class InterviewCall:
             return
         await self.task.queue_frames([LLMMessagesAppendFrame(messages=[{"role": "user", "content": content}], run_llm=True)])
 
+    def _coding(self) -> bool:
+        """Is the candidate writing their code right now?"""
+        with Session(engine) as db:
+            return self._session(db).phase == "code"
+
     async def _set_phase(self, phase: str) -> None:
         with Session(engine) as db:
             session = self._session(db)
@@ -765,7 +821,8 @@ class InterviewCall:
                 await self._watch_debrief()
                 continue
             with Session(engine) as db:
-                elapsed = elapsed_seconds(self._session(db))
+                session = self._session(db)
+                elapsed, phase = elapsed_seconds(session), session.phase
             if not self.time_up_sent and elapsed >= total:
                 self.time_up_sent = True
                 await self.send_event("time_up")
@@ -777,11 +834,12 @@ class InterviewCall:
             if away >= settings.idle_end_seconds:
                 await self.send_event("idle", f"{round(away / 60)} minutes")
                 continue
-            # Check in after a minute of silence, then wait twice as long each time,
+            # Check in after a silence that fits the phase, then wait twice as long each time,
             # and stop after a few unanswered check-ins.
             if self.silence_checks >= settings.max_silence_checks:
                 continue
-            limit = min(settings.silence_check_seconds * 2**self.silence_checks, 300)
+            first = settings.silence_check_seconds.get(phase, settings.silence_check_default_seconds)
+            limit = min(first * 2**self.silence_checks, 300)
             quiet = time.monotonic() - self.last_activity
             if quiet > limit:
                 self.last_activity = time.monotonic()
@@ -806,7 +864,9 @@ class InterviewCall:
             params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
         )
         usage.current_session.set(self.session_id)  # model calls made during the call count towards it
-        system = interviewer_system_prompt(self.problem, settings.interview_minutes, self.language)
+        system = interviewer_system_prompt(
+            self.problem, settings.interview_minutes, self.language, THINK if settings.filter_incomplete_turns else None
+        )
         llm = _make_llm(system)
 
         history = self._history()
@@ -816,7 +876,9 @@ class InterviewCall:
         turn_options = {}
         if settings.filter_incomplete_turns:
             turn_options = {
-                "user_turn_strategies": FilterIncompleteUserTurnStrategies(config=TURN_COMPLETION),
+                "user_turn_strategies": CodingAwareTurnStrategies(
+                    config=TURN_COMPLETION, last_active=lambda: self.last_candidate, coding=self._coding
+                ),
                 "user_turn_strategies_params": UserTurnStrategiesParams(stop_merge_mode=MergeMode.EXTEND),
             }
         aggregators = LLMContextAggregatorPair(

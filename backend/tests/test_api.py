@@ -289,7 +289,25 @@ def test_silence_check_ins_stop_and_idle_call_closes(client, monkeypatch):
         asyncio.run(call._watch())
 
     now = time.monotonic()
-    call.last_activity = call.last_candidate = now - 70  # a minute of silence: check in
+    # The first check-in waits for a silence that fits the phase: longer while they read.
+    with Session(db_module.engine) as db:
+        assert db.get(InterviewSession, sid).phase in ("intro", "clarify")
+    call.last_activity = call.last_candidate = now - 70
+    tick()
+    assert sent == []
+    call.last_activity = call.last_candidate = now - 125
+    tick()
+    assert sent == [("silence", "125 seconds")]
+
+    # In the dry run, a minute is enough.
+    sent.clear()
+    call.silence_checks = 0
+    with Session(db_module.engine) as db:
+        s = db.get(InterviewSession, sid)
+        s.phase = "dry_run"
+        db.add(s)
+        db.commit()
+    call.last_activity = call.last_candidate = now - 70
     tick()
     assert sent == [("silence", "70 seconds")]
 
