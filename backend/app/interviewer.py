@@ -9,7 +9,7 @@ from typing import Literal, NamedTuple
 
 from .config import settings
 from .models import InterviewSession, utcnow
-from .prompts import PHASE_TARGET_MINUTES
+from .prompts import PHASE_TARGET_MINUTES, WRAP_UP_RESERVE_MINUTES
 
 # message: the candidate spoke. typed: they typed in the chat. The rest are events.
 TurnEvent = Literal[
@@ -100,8 +100,19 @@ def build_turn_text(
         f"elapsed: {fmt_mmss(elapsed)} of {fmt_mmss(total)}",
         f"current phase: {session.phase} (running {fmt_mmss(phase_secs)}, target {fmt_mmss(target)})",
     ]
-    if session.phase not in ("intro", "wrap_up") and phase_secs > target + 60:
-        lines.append(f"note: The {session.phase} phase is over time. Steer the candidate forward.")
+    if session.phase == "follow_up":
+        # The follow-up has no target of its own: it uses the time left before wrap-up.
+        left = total - elapsed - WRAP_UP_RESERVE_MINUTES * 60
+        lines[-1] = f"current phase: follow_up (running {fmt_mmss(phase_secs)})"
+        if left > 0:
+            lines.append(f"time left for follow-ups: {fmt_mmss(left)}. Keep digging; there is no hurry.")
+        else:
+            lines.append(
+                f"note: About {WRAP_UP_RESERVE_MINUTES} minutes of the interview are left. "
+                "Finish the current point briefly and move to wrap-up."
+            )
+    elif session.phase not in ("intro", "wrap_up") and phase_secs > target + 60:
+        lines.append(f"note: The {session.phase} phase is past its target. Steer the candidate forward (pacing only).")
     if event != "time_up" and total - elapsed <= 5 * 60 and session.phase not in ("follow_up", "wrap_up"):
         lines.append("note: Less than 5 minutes left. Start moving toward wrap-up.")
     if hints is not None and session.phase in HINT_PHASES:

@@ -80,3 +80,45 @@ def test_check_ins_ask_for_status_not_hints():
     assert "Where are you at?" in silence
     assert "Never offer a hint or ask whether they want one" in silence
     assert "Never ask whether they want a hint" in prompt
+
+
+def _session_at(phase: str, elapsed_min: float, phase_min: float):
+    from datetime import timedelta
+
+    from app.models import InterviewSession, utcnow
+
+    now = utcnow()
+    return InterviewSession(
+        problem_id="x", phase=phase,
+        started_at=now - timedelta(minutes=elapsed_min), phase_started_at=now - timedelta(minutes=phase_min),
+    )
+
+
+def test_follow_up_uses_the_time_left():
+    from app.config import settings
+    from app.interviewer import build_turn_text
+
+    total = settings.interview_minutes
+    # Well into the follow-up but with time left: no "over time", and how long is left.
+    text = build_turn_text(_session_at("follow_up", total - 15, 8), "message", "hi", None)
+    assert "time left for follow-ups: 12:" in text
+    assert "past its target" not in text and "over time" not in text
+    # Near the end: wrap up.
+    text = build_turn_text(_session_at("follow_up", total - 2.5, 20), "message", "hi", None)
+    assert "move to wrap-up" in text
+
+
+def test_other_phase_targets_are_pacing_only():
+    from app.interviewer import build_turn_text
+
+    text = build_turn_text(_session_at("clarify", 10, 9), "message", "hi", None)
+    assert "past its target" in text and "pacing only" in text
+
+
+def test_follow_up_rules_dig_until_satisfied():
+    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
+    follow = next(line for line in prompt.splitlines() if line.startswith("- follow_up:") and "private notes" in line)
+    assert "until you are satisfied" in follow and "time and space complexity" in follow
+    assert "never state the answer, the pattern or the key observation" in follow
+    assert "about five minutes, move to wrap-up" not in follow
+    assert "never say you are out of time or over time" in prompt
