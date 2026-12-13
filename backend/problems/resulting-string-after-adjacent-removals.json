@@ -89,14 +89,20 @@
   "follow_ups": [
     {
       "question": "Why does the stack give the same result as always removing the leftmost pair?",
+      "difficulty": "same",
+      "probes": "why",
       "answer": "The stack never holds a removable pair: whenever one forms it is removed at once. So when a new character arrives, the only pair that can be removed is the top of the stack and the new character, and since nothing to its left can be removed, it is the leftmost pair. Each stack step is exactly one leftmost removal, so both give the same string. A plain argument like this is enough."
     },
     {
       "question": "Would the answer change if you always removed the rightmost pair instead?",
+      "difficulty": "same",
+      "probes": "variation",
       "answer": "Yes, it can change. \"abc\": leftmost removes \"ab\" and leaves \"c\"; rightmost removes \"bc\" and leaves \"a\"."
     },
     {
       "question": "What if a pair could be removed only when the letters are in increasing order ('a' then 'b', not 'b' then 'a')?",
+      "difficulty": "harder",
+      "probes": "variation",
       "answer": "Same stack, but pop only when the new character is exactly one letter after the top: (c - top + 26) % 26 == 1, so 'z' then 'a' counts (circular), and \"ba\" is no longer removable. The same argument shows it still matches leftmost removal. O(n) time and space. Examples: \"abc\" -> \"c\", \"ba\" -> \"ba\", \"za\" -> \"\". If they treat 'z' then 'a' as not increasing, that is fine as long as they say so."
     }
   ],

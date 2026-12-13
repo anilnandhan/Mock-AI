@@ -74,14 +74,20 @@
   "follow_ups": [
     {
       "question": "What if you could make as many transactions as you like, but hold at most one share at a time?",
+      "difficulty": "same",
+      "probes": "variation",
       "answer": "Add up every rise from one day to the next: the sum of max(0, prices[i] - prices[i-1]). O(n) time, O(1) space. Why: any trade from day i to day j earns exactly the sum of the daily changes in between, so taking every rise and skipping every fall is the most any set of trades can earn. A DP with two states (best cash holding a share, best cash not holding) is equally correct."
     },
     {
       "question": "What if you could make at most two transactions?",
+      "difficulty": "harder",
+      "probes": "variation",
       "answer": "DP over four running values, updated in order for each price p: buy1 = max(buy1, -p); sell1 = max(sell1, buy1 + p); buy2 = max(buy2, sell1 - p); sell2 = max(sell2, buy2 + p); start buy1 = buy2 = -infinity, sell1 = sell2 = 0; the answer is sell2. O(n) time, O(1) space. Equally correct: best single trade ending by each day (prefix) plus best single trade starting from each day (suffix), take the best split: O(n) space. Making only one trade is allowed. Wrong idea: take the two biggest rising runs; prices [1,4,2,7,3,9] break it: runs give 3+5+6, the top two are 11, but 1->7 and 3->9 give 12."
     },
     {
       "question": "What if each sale had a fixed transaction fee?",
+      "difficulty": "harder",
+      "probes": "variation",
       "answer": "DP with two values: cash (best money while not holding) and hold (best money while holding a share). Start cash = 0, hold = -prices[0]; for each later price p: cash = max(cash, hold + p - fee), hold = max(hold, cash - p). The answer is cash. O(n) time, O(1) space. hold is the money left after buying, so it is negative or small, never a profit; the answer is never taken while holding, because a share is only worth something once sold. Wrong idea: sum every rise minus a fee each; with a fee, joining rises into one trade can be better: prices [1,3,2,8], fee 2: separate trades give 0 + 4 = 4, one trade 1->8 gives 5 (the answer)."
     }
   ],

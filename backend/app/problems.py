@@ -26,7 +26,15 @@ class TrickyCase(BaseModel):
 
 
 class FollowUp(BaseModel):
+    """One follow-up in the problem's bank. Ren picks from the bank to fit the conversation;
+    the tags help her pick, and help keep candidates who got different questions comparable."""
+
     question: str
+    # Relative to the main problem: lets Ren go harder when they are strong and easier when they struggle.
+    difficulty: Literal["easier", "same", "harder"]
+    # What it tests: why the solution works, a better complexity, a changed constraint, a variation of the
+    # problem, a generalisation, or an edge case.
+    probes: Literal["why", "complexity", "constraint", "variation", "generalise", "edge_case"]
     answer: str  # checked worked answer: the approach, its complexity and why it works
 
 

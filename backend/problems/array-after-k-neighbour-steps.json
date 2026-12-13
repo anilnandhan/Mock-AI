@@ -80,14 +80,20 @@
   "follow_ups": [
     {
       "question": "What if k could be as large as a billion?",
+      "difficulty": "harder",
+      "probes": "constraint",
       "answer": "Simulating k rounds is too slow for k = 10^9. From round 2 on, every comparison gives the same result as in round 2, so each index changes by the same amount every round. Simulate two rounds (a1, a2); the answer is a2[i] + (k - 2) * (a2[i] - a1[i]), or a1 when k = 1. O(n) time. Each index moves at most 1 per round, so values stay within about 10^9 and still fit a 32-bit int. Reaching this by simulating a few rounds by hand and spotting the pattern is enough; a full proof is not expected."
     },
     {
       "question": "After the first round, how does the change at each index behave from one round to the next?",
+      "difficulty": "same",
+      "probes": "why",
       "answer": "From round 2 on, each index changes by the same amount (-1, 0 or +1) in every round (checked by brute force on many random arrays). A good answer notices this from a few hand-simulated rounds; a full proof is not expected."
     },
     {
       "question": "Could you do this with O(1) extra space besides the output?",
+      "difficulty": "same",
+      "probes": "complexity",
       "answer": "Yes: update in place in one left-to-right pass, keeping the left neighbour's old value in a variable. For each i, save old = nums[i]; compare old with the saved old left value and with nums[i+1] (not changed yet in this pass); then store prev = old. O(n * k) time, O(1) extra space."
     }
   ],
