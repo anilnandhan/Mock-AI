@@ -10,11 +10,11 @@ import json
 import logging
 import time
 
-from . import usage
-from .config import settings
-from .problems import Problem
+from .. import principles, usage
+from ..config import settings
+from ..problems import Problem
+from ..providers.anthropic_provider import get_client
 from .prompts import PHASE_TARGET_MINUTES, PHASES, STATE_SCHEMA
-from .providers.anthropic_provider import get_client
 
 log = logging.getLogger("app.tracker")
 
@@ -45,8 +45,8 @@ def tracker_system_prompt(problem: Problem) -> str:
   - code: only when Ren explicitly tells them to start writing code (for example "go ahead and code it"). Pushing them to improve the approach ("can you do better", "can you get below O of n squared"), guiding questions and worked examples all stay in approach.
   - dry_run: Ren asks them to walk through their finished code on an input.
   - follow_up: Ren asks a follow-up question about a variation.
-  - wrap_up: Ren thanks them or closes, or time is up.
-- hint_level_given: the hint level Ren gave in this reply, 0 if none. A hint is Ren saying part of the solution idea that the candidate has not said themselves, in any form, including inside a question (for example "Since X is all you need at each step, how would you keep track of it?" gives away X). Not a hint: a question that only points at what to think about without containing the answer, suggesting they try an example, confirming or restating what the candidate said, or repeating or rephrasing a hint already given (report 0 for these). Pick the level from the ladder that best matches what Ren revealed; if it reveals more than a level, use the higher one. Levels, from the interviewer's private hint ladder:
+  - wrap_up: only when Ren actually closes: she thanks them for their time, asks whether they have questions for her, or says goodbye, or time is up. A question about complexity, an edge case or another check is still follow_up, even if it sounds like a last check.
+- hint_level_given: the hint level Ren gave in this reply, 0 if none. {principles.HINT} Repeating or rephrasing a hint already given is 0 too. Pick the level by how much Ren revealed: 1 points at what to think about, 2 gives the direction, 3 is nearly the idea; if it reveals more than a level, use the higher one. In follow-ups, use the same three strengths. The main problem's ladder, as an example of each level:
 {json.dumps(hints, indent=2)}
 - interview_over: true only if Ren's reply closes the interview (she says goodbye or thanks them for their time and ends).
 - note: one short private observation useful for the final evaluation (what the candidate did well or badly in this exchange), or an empty string.

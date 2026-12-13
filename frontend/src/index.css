@@ -162,7 +162,6 @@ button.hangup:hover:not(:disabled) { background: #e85050; border-color: #e85050;
 .report .card h2 { font-size: 17px; margin: 0 0 10px; }
 .points { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .points li { display: flex; gap: 12px; line-height: 1.55; }
-.point-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 40px; padding-top: 2px; }
 .score-rows { display: grid; }
 .score-row { display: grid; grid-template-columns: 130px 128px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
 .score-area { font-weight: 600; }
@@ -183,6 +182,10 @@ button.hangup:hover:not(:disabled) { background: #e85050; border-color: #e85050;
 .moments li { display: flex; gap: 12px; line-height: 1.55; padding-left: 10px; border-left: 3px solid var(--border); }
 .moments li.strength { border-left-color: var(--good); }
 .moments li.concern { border-left-color: var(--warn); }
+.moments .moment-when { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.corrections { margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: var(--surface-2, rgba(127,127,127,0.08)); }
+.corrections h3 { margin: 0 0 6px; font-size: 14px; }
+.corrections ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.5; }
 .moments .read { color: var(--muted); font-style: italic; margin-top: 2px; }
 .moments .stronger { margin-top: 4px; font-size: 14px; }
 .practise { margin: 0; padding-left: 20px; display: grid; gap: 14px; line-height: 1.55; }

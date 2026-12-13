@@ -10,12 +10,13 @@ from pipecat.processors.aggregators.llm_context import LLMContext
 from sqlmodel import Session, select
 
 from app import db as db_module
-from app import debrief, voice
+from app.call import interview_call as voice
+from app.interview import debrief
 from app.config import settings
-from app.interviewer import build_turn_text
+from app.interview.turn_context import build_turn_text
 from app.models import InterviewSession, Message
 from app.problems import get_problem
-from app.report import build_report_input
+from app.report.record import build_report_input
 from tests.test_api import client, new_session  # noqa: F401  (fixture)
 
 NOTES = {
@@ -54,7 +55,7 @@ def make_call(client, monkeypatch):  # noqa: F811
     async def quick(_secs):
         await REAL_SLEEP(0)
 
-    monkeypatch.setattr(voice.asyncio, "sleep", quick)
+    monkeypatch.setattr(asyncio, "sleep", quick)
     call = voice.InterviewCall(new_session(client), get_problem("best-time-to-buy-sell-stock"), connection=None)
     call.task = FakeTask()
     return call
@@ -85,7 +86,7 @@ def fake_assessment(monkeypatch, seen: list[str] | None = None, ready: asyncio.E
 def test_goodbye_offers_a_choice_and_report_hangs_up(client, monkeypatch):  # noqa: F811
     call = make_call(client, monkeypatch)
     fake_assessment(monkeypatch)
-    call._save("candidate", "user", "I would track the minimum price")
+    call.record.save("candidate", "user", "I would track the minimum price")
     notified: list[dict] = []
 
     async def fake_notify(data):
@@ -117,7 +118,7 @@ def test_debrief_is_a_conversation_with_the_assessment_then_finish_hangs_up(clie
         return False
 
     monkeypatch.setattr(debrief, "closed", fake_closed)
-    call._save("candidate", "user", "I would track the minimum price")
+    call.record.save("candidate", "user", "I would track the minimum price")
 
     async def scenario():
         await call.send_event("end_early")
@@ -152,7 +153,7 @@ def test_debrief_is_a_conversation_with_the_assessment_then_finish_hangs_up(clie
 
     # Rejoining the debrief rebuilds the conversation with the assessment.
     rejoined = voice.InterviewCall(call.session_id, call.problem, connection=None)
-    history = [m["content"] for m in rejoined._history()]
+    history = [m["content"] for m in rejoined.load_history()]
     assert any("chose to talk it through" in h for h in history) and any("at 03:10 (strength)" in h for h in history)
     assert rejoined.notes_sent
 
@@ -170,7 +171,7 @@ def test_reply_before_the_assessment_is_ready_tells_ren_to_wait(client, monkeypa
     call = make_call(client, monkeypatch)
     ready = asyncio.Event()
     fake_assessment(monkeypatch, ready=ready)
-    call._save("candidate", "user", "hello")
+    call.record.save("candidate", "user", "hello")
 
     async def scenario():
         call.choosing = True
@@ -195,7 +196,7 @@ def test_reply_before_the_assessment_is_ready_tells_ren_to_wait(client, monkeypa
 def test_no_debrief_when_nobody_is_there(client, monkeypatch):  # noqa: F811
     """An idle call, or one where the candidate never spoke, just hangs up."""
     call = make_call(client, monkeypatch)
-    call._save("candidate", "user", "hello")
+    call.record.save("candidate", "user", "hello")
     call.end_reason = "idle"
     asyncio.run(call._after_goodbye())
     assert call.finished and not call.in_debrief and session_of(call).status == "ended"
@@ -206,7 +207,7 @@ def test_no_debrief_when_nobody_is_there(client, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(settings, "debrief_enabled", False)
     off = make_call(client, monkeypatch)
-    off._save("candidate", "user", "hello")
+    off.record.save("candidate", "user", "hello")
     asyncio.run(off._after_goodbye())
     assert off.finished and not off.in_debrief
 
@@ -312,7 +313,7 @@ def test_reply_cut_off_by_finish_is_not_the_goodbye(client, monkeypatch):  # noq
 
 def test_two_report_requests_at_once_make_one_report(client, monkeypatch):  # noqa: F811
     """The page may ask twice at once; the second waits for the first instead of failing or paying twice."""
-    from app import report as report_module
+    from app.report import generate as report_module
 
     sid = new_session(client)
     with Session(db_module.engine) as db:

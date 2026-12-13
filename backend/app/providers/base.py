@@ -1,6 +1,6 @@
 """The interface every AI provider implements (used for the end-of-interview report).
 
-The live interview itself runs through Pipecat (see app/voice.py).
+The live interview itself runs through Pipecat (see app/call/).
 """
 
 from typing import Protocol

@@ -1,13 +1,13 @@
 """The debrief: Ren, now the candidate's mentor, talks the interview through with them.
 
 When the interview is over the candidate chooses: talk it through with Ren, or read
-the written report. Either way the assessment (report.py) starts at the goodbye: one
+the written report. Either way the assessment (report/generate.py) starts at the goodbye: one
 review of the whole interview that is both the written report and Ren's private notes,
 so the two always agree.
 
 If they choose to talk, Ren opens with a fixed line at once (no model wait): she takes
 off the interviewer hat and asks how they feel it went. The assessment reaches her as a
-private note, and from there it is a conversation guided by her system prompt (prompts.py):
+private note, and from there it is a conversation guided by her system prompt (interview/prompts.py):
 their own read first, her honest read, the moments that mattered, what they did well,
 and the one thing to practise.
 
@@ -15,13 +15,14 @@ After each of Ren's replies, a tiny check tells whether she closed the conversat
 and the call then hangs up.
 """
 
+import asyncio
 import json
 import logging
 
-from . import usage
-from .config import settings
-from .prompts import SCORE_MAX
-from .providers.anthropic_provider import get_client
+from .. import usage
+from ..config import settings
+from ..providers.anthropic_provider import get_client
+from ..report.prompts import SCORE_MAX
 
 log = logging.getLogger("app.debrief")
 
@@ -64,8 +65,57 @@ CLOSED_SCHEMA = {
 CLOSED_PROMPT = """Ren is talking a candidate through their mock interview as their mentor. You get Ren's latest reply. Answer closed=true only if this reply ends the conversation: she says goodbye, wishes them luck and signs off, or tells them to go to their report. A reply that asks a question, offers more help, or keeps discussing is closed=false."""
 
 
-def notes_text(assessment: dict) -> str:
-    """The assessment as Ren reads it in her conversation."""
+CORRECTIONS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "corrections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "point": {"type": "string", "description": "What the written report said, in a few words."},
+                    "correction": {"type": "string", "description": "What is actually true, one sentence to the candidate, no times."},
+                },
+                "required": ["point", "correction"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["corrections"],
+    "additionalProperties": False,
+}
+
+CORRECTIONS_PROMPT = """You get a mentor's written assessment of a mock interview and the spoken debrief that followed it. In the debrief the candidate may have disputed points. List only the points where the mentor, Ren, agreed in the debrief that her assessment was wrong or changed her read. Leave out points she defended, points nobody disputed, and new advice. Usually the list is empty."""
+
+
+CORRECTIONS_TRIES = 3
+
+
+async def corrections(assessment_text: str, debrief_text: str) -> list[dict]:
+    """The assessment points Ren took back in the debrief (empty if none, or if every try failed).
+
+    It runs in the background after the call, so a dropped connection is worth a retry:
+    giving up would quietly leave a point in the report that Ren took back.
+    """
+    for attempt in range(CORRECTIONS_TRIES):
+        try:
+            reply = await _json_call(
+                "debrief_corrections", settings.tracker_model, CORRECTIONS_PROMPT,
+                f"<assessment>\n{assessment_text}\n</assessment>\n\n<debrief>\n{debrief_text}\n</debrief>",
+                CORRECTIONS_SCHEMA, "medium", 2000,
+            )
+            return list(reply.get("corrections") or [])
+        except Exception:  # noqa: BLE001 - the report stays as it was
+            if attempt == CORRECTIONS_TRIES - 1:
+                log.exception("debrief corrections check failed after %d tries", CORRECTIONS_TRIES)
+                return []
+            log.warning("debrief corrections check failed (try %d); retrying", attempt + 1, exc_info=True)
+            await asyncio.sleep(2 ** attempt)
+    return []
+
+
+def notes_text(assessment: dict, code_history: str = "") -> str:
+    """The assessment as Ren reads it in her conversation, with how the code changed after they called it finished."""
     if "moments" not in assessment:  # notes from before the shared assessment
         return "(Private debrief notes. Use them in the conversation; do not read them out.)\n" + json.dumps(assessment, indent=1)
     lines = [
@@ -76,7 +126,8 @@ def notes_text(assessment: dict) -> str:
         "Moments that mattered:",
     ]
     for m in assessment["moments"]:
-        line = f"- at {m['time']} ({m['kind']}): {m['what']} Your read: {m['read']}"
+        when = m.get("when") or f"at {m['time']}"
+        line = f"- {when} ({m['kind']}): {m['what']} Your read: {m['read']}"
         if m.get("stronger"):
             line += f" A stronger answer: {m['stronger']}"
         lines.append(line)
@@ -89,6 +140,9 @@ def notes_text(assessment: dict) -> str:
     lines.append("What to practise, most important first:")
     lines += [f"- {p['title']}: {p['why']} Drill: {p['drill']}" for p in assessment["practise"]]
     lines.append(f"Intended approach, if they ask: {assessment['intended_approach']}")
+    if code_history:
+        lines.append("How the code changed after they said it was finished (check here if they dispute a point about the code):")
+        lines.append(code_history)
     return "\n".join(lines)
 
 

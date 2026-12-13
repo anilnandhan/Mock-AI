@@ -92,19 +92,19 @@ To stop, press `Ctrl+C` in each terminal.
 your mic -> WebRTC -> AssemblyAI (speech-to-text) -> Ren (Claude Sonnet 5.5) -> Kokoro voice -> WebRTC -> your speakers
 ```
 
-The interview is a live voice call run by [Pipecat](https://github.com/pipecat-ai/pipecat) in the backend (`backend/app/voice.py`). There is no Send button:
+The interview is a live voice call run by [Pipecat](https://github.com/pipecat-ai/pipecat) in the backend (`backend/app/call/`). There is no Send button:
 
 - **Just talk.** When you go quiet, AssemblyAI decides you have stopped speaking, and Ren then judges whether you actually finished. If you stopped mid-sentence ("so for this…"), she waits and after about 6 seconds says something like "Mm-hm, go on". If you said "let me think", she waits quietly and checks in after about 25 seconds, without giving hints.
 - **Talk over Ren** to interrupt her; she stops at once and only what you heard is kept.
-- **Ren only talks.** A small fast model (Claude Haiku) reads each exchange in the background and records the interview phase, any hints she gave, and notes for the report (`backend/app/tracker.py`). That adds no waiting time.
+- **Ren only talks.** A small fast model (Claude Haiku) reads each exchange in the background and records the interview phase, any hints she gave, and notes for the report (`backend/app/interview/tracker.py`). That adds no waiting time.
 - **Your code** is sent to Ren as you type (it is never run). She sees it with your next words.
 - **No typing to Ren.** The interview is spoken, like a real one. For testing without a microphone, set `VITE_ENABLE_TYPING=true` in `frontend/.env.local` to get a message box in the transcript panel (Ctrl/Cmd + Enter sends it).
 - **Mute** with the mic button. If you are silent and not typing for a minute, Ren checks in (then after 2 minutes, 4 minutes, and so on, so she doesn't nag). When the time is up, or you press **End**, Ren says goodbye to close the interview.
 - **Dropped connection or page reload**: click **Rejoin interview**; Ren gets the conversation and your code back and carries on.
 - The screen is laid out like a video call: the shared editor in the middle (in your language), Ren's and your tiles on the right (a green ring shows who is talking), and live captions under the editor that follow Ren's voice. There is no camera; your tile lights up green while you talk.
 - **Your feedback.** After Ren's goodbye you choose how to get your feedback: **Talk it through with Ren** or **Read the report** (the report is picked if you don't choose within a minute).
-- **One assessment.** As soon as Ren says goodbye, the report model reviews the whole interview once (`backend/app/report.py`). That assessment is both your written report and Ren's private notes for the debrief, so the two always agree.
-- **Debrief.** Ren takes off the interviewer hat and becomes your mentor: someone who was in the room and saw it from the interviewer's side. She asks how you felt it went, gives her honest read (the verdict, and a number if you ask), goes through the moments that mattered one at a time, lets you try a stronger answer on the spot, and ends with the one thing to practise. It's a conversation, so steer it anywhere, including how to solve the problem (`backend/app/debrief.py`, and the debrief section of `backend/app/prompts.py`). Press **Finish debrief** any time; it also closes after 10 minutes, or 3 minutes of silence.
+- **One assessment.** As soon as Ren says goodbye, the report model reviews the whole interview once (`backend/app/report/generate.py`). That assessment is both your written report and Ren's private notes for the debrief, so the two always agree.
+- **Debrief.** Ren takes off the interviewer hat and becomes your mentor: someone who was in the room and saw it from the interviewer's side. She asks how you felt it went, gives her honest read (the verdict, and a number if you ask), goes through the moments that mattered one at a time, lets you try a stronger answer on the spot, and ends with the one thing to practise. It's a conversation, so steer it anywhere, including how to solve the problem (`backend/app/interview/debrief.py`, and the debrief section of `backend/app/interview/prompts.py`). Press **Finish debrief** any time; it also closes after 10 minutes, or 3 minutes of silence.
 - **Report.** Two parts. *How an interviewer would see it*: the verdict (no hire to hire), a short summary, the moments that mattered with what the interviewer was thinking (and a stronger answer for each concern), and scores out of 5. *What to practise*: one to three things, each with a drill. There's no transcript and no code walkthrough. Reports made in an older format are rewritten in this one when opened.
 
 The report page is **off by default** while we test the conversation. The assessment behind it is still made at every goodbye, because Ren needs it for the debrief. To turn them on, create `frontend/.env.local` with `VITE_ENABLE_REPORTS=true` and restart `npm run dev`.
@@ -115,7 +115,8 @@ The report page is **off by default** while we test the conversation. The assess
 |---|---|---|
 | `STT_PROVIDER` | `assemblyai` | Or `deepgram` (Deepgram Flux, needs `DEEPGRAM_API_KEY`). AssemblyAI won our comparison; see `prototype/voice/` |
 | `FILTER_INCOMPLETE_TURNS` | `true` | `false` makes Ren answer every pause, even mid-sentence |
-| `SILENCE_CHECK_SECONDS` | `60` | Seconds of silence and no typing before Ren checks in; each further check-in waits twice as long |
+| `SILENCE_CHECK_SECONDS` | intro/clarify 120, approach 90, code 120, dry run/follow-up 60 | Seconds of silence and no typing before Ren checks in, by phase (JSON); each further check-in waits twice as long |
+| `SILENCE_CHECK_DEFAULT_SECONDS` | `60` | The same for any phase not listed |
 | `INTERVIEWER_MODEL` | `claude-sonnet-5-5` | Ren is always Claude in the call |
 | `TRACKER_MODEL` | `claude-haiku-5-5` | Records phase, hints and notes after each of Ren's replies |
 | `LLM_PROVIDER` / `REPORT_MODEL` | `anthropic` / `claude-opus-5-5` | Set `LLM_PROVIDER=groq` for cheap reports (`openai/gpt-oss-120b`) while testing |
@@ -173,22 +174,39 @@ Tests need no API keys, network or voice model.
 
 ```
 backend/
-  app/main.py          API routes (sessions, joining the call, report)
-  app/voice.py         the live call: Pipecat pipeline, turn-taking, saving the transcript
-  app/tracker.py       records phase, hints and notes after each of Ren's replies
-  app/interviewer.py   what Ren is told each turn (time, phase, code)
-  app/prompts.py       interviewer + report instructions, tool and schema
-  app/report.py        the assessment: written report and Ren's debrief notes
-  app/debrief.py       the mentor debrief after the interview (uses the assessment)
+  app/main.py          the FastAPI app
+  app/api/             HTTP routes by area: sessions + report, joining the call, health
+  app/call/            the live call (the only code that imports Pipecat)
+    pipeline.py          the pipeline: mic -> speech-to-text -> Ren -> voice -> speakers
+    interview_call.py    what happens in the interview as each side talks
+    connection.py        WebRTC offer and network candidates
+    services.py          speech-to-text, Ren's model, Kokoro voice
+    turns.py             when the candidate's turn is over (coding-aware)
+    processors.py        our pipeline steps: turn context, reply logger, usage
+  app/principles.py    the shared prompt principles (hint, correct, on the record...), each defined once
+  app/interview/       the interview itself, no voice code
+    prompts.py           Ren's system prompt, phase and debrief guidance, the tracker's schema
+    turn_context.py      what Ren is told each turn (time, phase, hints, code)
+    record.py            reading and writing the interview's messages
+    tracker.py           records phase, hints and notes after each of Ren's replies
+    reasoning.py         how much Ren thinks before speaking, by phase
+    debrief.py           the mentor debrief after the interview
+  app/report/          the assessment: written report and Ren's debrief notes
+    generate.py, record.py, fact_check.py, prompts.py
+  app/clock.py         the one clock (the simulator swaps in a fake one)
   app/providers/       Anthropic and Groq for the report
   app/tts.py           downloads Ren's voice (Kokoro)
+  sim/                 text simulator: whole mocks with a model candidate, checks and rates
   problems/*.json      problem bank (public + private interviewer notes)
 frontend/
-  src/pages/           Home, Interview, Report
+  src/pages/           Home, Interview, Report (pages only put pieces together)
+  src/hooks/useInterviewCall.ts   the live call: join, transcript, code sync, end
+  src/components/interview/       header, problem, editor, overlays, captions, controls
   src/lib/api.ts       API client
+  src/lib/transcript.ts, prefs.ts   transcript helpers, remembered settings
 prototype/voice/       the speech-to-text comparison (bench.py, compare.py)
 ```
 
 ## Adding a problem
 
-Copy `backend/problems/best-time-to-buy-sell-stock.json`, keep the same fields, and make the `id` match the file name. Write the statement in your own words. The backend validates every file at startup.
+Copy `backend/problems/best-time-to-buy-sell-stock.json`, keep the same fields, and make the `id` match the file name. Write the statement in your own words. The `topic` is for us only: it is never shown to the candidate, because knowing it's a "stack" problem gives the approach away. The backend validates every file at startup.

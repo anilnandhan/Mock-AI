@@ -25,10 +25,23 @@ class TrickyCase(BaseModel):
     why: str
 
 
+class FollowUp(BaseModel):
+    """One follow-up in the problem's bank. Ren picks from the bank to fit the conversation;
+    the tags help her pick, and help keep candidates who got different questions comparable."""
+
+    question: str
+    # Relative to the main problem: lets Ren go harder when they are strong and easier when they struggle.
+    difficulty: Literal["easier", "same", "harder"]
+    # What it tests: why the solution works, a better complexity, a changed constraint, a variation of the
+    # problem, a generalisation, or an edge case.
+    probes: Literal["why", "complexity", "constraint", "variation", "generalise", "edge_case"]
+    answer: str  # checked worked answer: the approach, its complexity and why it works
+
+
 class Problem(BaseModel):
     id: str
     title: str
-    topic: str
+    topic: str  # private: never shown to the candidate, since it hints at the approach
     difficulty: Literal["easy", "medium", "hard"]
     statement: str
     examples: list[Example] = Field(min_length=1)
@@ -42,7 +55,7 @@ class Problem(BaseModel):
     tricky_cases: list[TrickyCase] = Field(min_length=1)
     clarifying_questions: list[str]
     hints: list[str] = Field(min_length=3, max_length=3)
-    follow_ups: list[str] = Field(min_length=1)
+    follow_ups: list[FollowUp] = Field(min_length=1)
     common_mistakes: list[str]
 
     @field_validator("starter_code")
@@ -58,9 +71,9 @@ class Problem(BaseModel):
 
 
 class PublicProblem(BaseModel):
+    # No topic: it would hint at the approach, as a real interview wouldn't.
     id: str
     title: str
-    topic: str
     difficulty: str
     statement: str
     examples: list[Example]

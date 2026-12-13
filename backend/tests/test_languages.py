@@ -3,9 +3,9 @@
 from sqlalchemy import create_engine, inspect, text
 
 from app import db as db_module
-from app.prompts import interviewer_system_prompt
+from app.interview.prompts import interviewer_system_prompt
 from app.problems import LANGUAGES, all_problems, get_problem
-from app.report import build_report_input
+from app.report.record import build_report_input
 from app.models import InterviewSession
 from tests.test_api import client  # noqa: F401  (fixture)
 

@@ -9,7 +9,7 @@ from pipecat.metrics.metrics import LLMTokenUsage, LLMUsageMetricsData
 
 from app import usage
 from app.config import settings
-from app.voice import UsageObserver
+from app.call.processors import UsageObserver
 from tests.test_api import client  # noqa: F401  (fixture)
 
 

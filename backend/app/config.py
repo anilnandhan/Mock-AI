@@ -18,9 +18,13 @@ class Settings(BaseSettings):
 
     # Leave empty to use the provider's default models (see app/providers/__init__.py).
     interviewer_model: str | None = None
+    # How hard Ren thinks before replying in the judging phases (voice.JUDGING_PHASES).
+    interviewer_judging_effort: str = "medium"
     report_model: str | None = None
     # Small fast model that records the interview state after each of Ren's replies.
     tracker_model: str = "claude-haiku-5-5"
+    # Checks each factual claim in the report against the record before it is saved (empty: no check).
+    report_check_model: str = "claude-sonnet-5-5"
 
     database_url: str = f"sqlite:///{BASE_DIR / 'mock_ai.db'}"
     problems_dir: Path = BASE_DIR / "problems"
@@ -38,9 +42,20 @@ class Settings(BaseSettings):
     # After a pause, Ren first judges whether the candidate actually finished
     # (mid-sentence or "let me think" means she keeps listening).
     filter_incomplete_turns: bool = True
-    # Seconds of silence (no speech, no typing) before Ren checks in. Each further
-    # check-in in the same silence waits twice as long (up to 5 minutes).
-    silence_check_seconds: float = 60.0
+    # Seconds of silence (no speech, no typing or code edits) before Ren's first check-in,
+    # by phase: longer while they read the problem or write code, shorter in the
+    # back-and-forth of the dry run and follow-up. Each further check-in in the same
+    # silence waits twice as long (up to 5 minutes).
+    silence_check_seconds: dict[str, float] = {
+        "intro": 120.0,
+        "clarify": 120.0,
+        "approach": 90.0,
+        "code": 120.0,
+        "dry_run": 60.0,
+        "follow_up": 60.0,
+        "wrap_up": 60.0,
+    }
+    silence_check_default_seconds: float = 60.0
     # Ren stops checking in after this many unanswered check-ins...
     max_silence_checks: int = 3
     # ...and closes the call after this long with no speech, typing or code edits
