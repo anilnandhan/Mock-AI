@@ -18,9 +18,13 @@ class Settings(BaseSettings):
 
     # Leave empty to use the provider's default models (see app/providers/__init__.py).
     interviewer_model: str | None = None
+    # How hard Ren thinks before replying in the judging phases (voice.JUDGING_PHASES).
+    interviewer_judging_effort: str = "medium"
     report_model: str | None = None
     # Small fast model that records the interview state after each of Ren's replies.
     tracker_model: str = "claude-haiku-5-5"
+    # Checks each factual claim in the report against the record before it is saved (empty: no check).
+    report_check_model: str = "claude-sonnet-5-5"
 
     database_url: str = f"sqlite:///{BASE_DIR / 'mock_ai.db'}"
     problems_dir: Path = BASE_DIR / "problems"

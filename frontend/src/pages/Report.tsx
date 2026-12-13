@@ -112,12 +112,25 @@ export default function Report({ sessionId }: { sessionId: string }) {
         </p>
         <p className="summary">{report.summary}</p>
 
+        {report.corrections && report.corrections.length > 0 && (
+          <div className="corrections">
+            <h3>Corrected when we talked</h3>
+            <ul>
+              {report.corrections.map((c, i) => (
+                <li key={i}>
+                  <span className="muted">{c.point}:</span> {c.correction}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {report.moments.length > 0 && <h3>The moments that mattered</h3>}
         <ul className="moments">
           {report.moments.map((m, i) => (
             <li key={i} className={m.kind}>
-              <span className="point-time">{m.time}</span>
               <div>
+                {m.when && <div className="moment-when">{m.when}</div>}
                 <div>{m.what}</div>
                 <div className="read">“{m.read}”</div>
                 {m.kind === "concern" && m.stronger && (

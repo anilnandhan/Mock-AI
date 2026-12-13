@@ -105,7 +105,10 @@ def build_turn_text(
         left = total - elapsed - WRAP_UP_RESERVE_MINUTES * 60
         lines[-1] = f"current phase: follow_up (running {fmt_mmss(phase_secs)})"
         if left > 0:
-            lines.append(f"time left for follow-ups: {fmt_mmss(left)}. Keep digging; there is no hurry.")
+            lines.append(
+                f"time left for follow-ups: {fmt_mmss(left)}. Keep digging; there is no hurry. "
+                "If the follow-ups in your notes are done, continue with your own (see the follow_up rules); do not wrap up yet."
+            )
         else:
             lines.append(
                 f"note: About {WRAP_UP_RESERVE_MINUTES} minutes of the interview are left. "

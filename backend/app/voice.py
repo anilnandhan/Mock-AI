@@ -29,6 +29,7 @@ from pipecat.frames.frames import (
     InterruptionFrame,
     LLMMarkerResponseFrame,
     LLMMessagesAppendFrame,
+    LLMUpdateSettingsFrame,
     MetricsFrame,
     TTSSpeakFrame,
 )
@@ -43,7 +44,6 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.utils.types import NOT_GIVEN
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 from pipecat.transports.smallwebrtc.request_handler import (  # noqa: F401  (used by main.py)
@@ -82,10 +82,10 @@ from .interviewer import (
 )
 from .models import InterviewSession, Message, utcnow
 from .problems import Problem
-from .prompts import interviewer_system_prompt
+from .prompts import WRAP_UP_RESERVE_MINUTES, interviewer_system_prompt
 from .providers import DEFAULT_MODELS
 from .readiness import call_problem
-from .report import generate_report
+from .report import apply_debrief_corrections, code_history, generate_report
 from .tracker import track
 
 log = logging.getLogger("app.voice")
@@ -261,7 +261,37 @@ def _interviewer_model() -> str:
     return (settings.llm_provider == "anthropic" and settings.interviewer_model) or DEFAULT_MODELS["anthropic"]["interviewer"]
 
 
-def _make_llm(system: str):
+# Phases where Ren judges what the candidate says (an approach, finished code, a trace, a
+# follow-up answer, or what happened, in the debrief). There she thinks briefly before she
+# speaks (medium effort by default, INTERVIEWER_JUDGING_EFFORT), so her first words
+# ("Right", "Careful") come after she has checked, not before.
+# Elsewhere (intro, clarify, wrap-up) she answers at once.
+JUDGING_PHASES = frozenset({"approach", "code", "dry_run", "follow_up", "debrief"})
+
+
+def ren_reasoning(model: str, phase: str) -> dict:
+    """How Ren reasons before a reply in this phase: {"thinking": {...}, "effort": ...}, or {} for the model's default.
+
+    Sonnet 5.5 only (the default interviewer): short adaptive thinking at low effort in the
+    judging phases, no up-front thinking ("between_tools") elsewhere.
+    """
+    if not model.startswith("claude-sonnet-5-5"):
+        return {}
+    if phase in JUDGING_PHASES:
+        return {"thinking": {"type": "adaptive"}, "effort": settings.interviewer_judging_effort}
+    return {"thinking": {"type": "between_tools"}, "effort": None}
+
+
+def _llm_reasoning_settings(model: str, phase: str):
+    from pipecat.services.anthropic.llm import AnthropicLLMService
+
+    r = ren_reasoning(model, phase)
+    if not r:
+        return {}
+    return {"thinking": AnthropicLLMService.ThinkingConfig(**r["thinking"]), "effort": r["effort"]}
+
+
+def _make_llm(system: str, phase: str):
     """Ren is always Claude in the live call (LLM_PROVIDER only changes the report model)."""
     model = _interviewer_model()
     from pipecat.services.anthropic.llm import AnthropicLLMService
@@ -272,11 +302,7 @@ def _make_llm(system: str):
             model=model,
             system_instruction=system,
             enable_prompt_caching=True,
-            # No up-front thinking: faster, and Ren can't "say" her answer only in her
-            # private thinking (Sonnet 5.5 calls this "between_tools").
-            thinking=AnthropicLLMService.ThinkingConfig(type="between_tools")
-            if model.startswith("claude-sonnet-5-5")
-            else NOT_GIVEN,
+            **_llm_reasoning_settings(model, phase),
         ),
     )
 
@@ -364,6 +390,14 @@ class ReplyLogger(FrameProcessor):
         await super().process_frame(frame, direction)
         if isinstance(frame, LLMMarkerResponseFrame):
             log.info("[%s] reply marker=%s raw=%r", self._call.sid, frame.marker, frame.raw[:200])
+            text = frame.raw.strip()
+            if frame.marker is None and text and not self._call.candidate_talking:
+                # Ren forgot the marker. Pipecat holds text back until it sees one, so
+                # this reply would never be heard: speak it as a finished reply instead.
+                log.warning("[%s] reply had no turn marker; speaking it anyway", self._call.sid)
+                await self.push_frame(frame, direction)
+                await self.push_frame(TTSSpeakFrame(text=text), FrameDirection.DOWNSTREAM)
+                return
         elif isinstance(frame, InterruptionFrame) and self._call.bot_speaking:
             log.info("[%s] interrupted (the candidate talked over Ren)", self._call.sid)
         await self.push_frame(frame, direction)
@@ -446,6 +480,7 @@ class InterviewCall:
         self.end_reason: str | None = None  # the event that ended the interview (or the debrief)
         self.debrief_started = time.monotonic()
         self.debrief_opening = False  # Ren's fixed debrief opening is still to be spoken
+        self.corrections_checked = False
         # After the goodbye the candidate chooses: talk it through with Ren, or read the report.
         self.choosing = False
         self.choice_started = 0.0
@@ -453,6 +488,7 @@ class InterviewCall:
         self.notes_task: asyncio.Task | None = None
         self.notes_sent = False  # the assessment has reached Ren's conversation
         self.candidate_talking = False
+        self.reasoning: dict = {}  # Ren's current thinking setting (ren_reasoning)
 
     # ---- database -------------------------------------------------------------------
 
@@ -477,6 +513,12 @@ class InterviewCall:
             db.commit()
             return message.id
 
+    def _code_history(self) -> str:
+        """How the code changed after the candidate said it was finished (for Ren's debrief notes)."""
+        with Session(engine) as db:
+            rows = db.exec(select(Message).where(Message.session_id == self.session_id).order_by(Message.id)).all()
+        return code_history([m for m in rows if m.phase != "debrief"])
+
     def _history(self) -> list[dict]:
         """The conversation so far as plain messages (used when rejoining)."""
         with Session(engine) as db:
@@ -492,7 +534,7 @@ class InterviewCall:
             elif m.display_text == "[debrief]":
                 messages.append({"role": "user", "content": build_turn_text_debrief_start()})
             elif m.display_text == "[debrief_notes]" and m.meta_json:
-                messages.append({"role": "user", "content": debrief.notes_text(json.loads(m.meta_json))})
+                messages.append({"role": "user", "content": debrief.notes_text(json.loads(m.meta_json), self._code_history())})
                 self.notes_sent = True
         return messages
 
@@ -611,6 +653,19 @@ class InterviewCall:
                 db.add(session)
                 db.commit()
         await self._send_state()
+        await self._apply_reasoning(phase)
+
+    async def _apply_reasoning(self, phase: str) -> None:
+        """Switch Ren's thinking for the phase she is now in (see JUDGING_PHASES)."""
+        wanted = ren_reasoning(_interviewer_model(), phase)
+        if wanted == self.reasoning or not self.task:
+            return
+        self.reasoning = wanted
+        from pipecat.services.anthropic.llm import AnthropicLLMService
+
+        delta = AnthropicLLMService.Settings(**_llm_reasoning_settings(_interviewer_model(), phase))
+        await self.task.queue_frames([LLMUpdateSettingsFrame(delta=delta)])
+        log.info("[%s] reasoning for %s: %s", self.sid, phase, wanted)
 
     async def _notify(self, data: dict) -> None:
         if self.task and self.task.rtvi:
@@ -637,6 +692,9 @@ class InterviewCall:
                 return
             with Session(engine) as db:
                 session = self._session(db)
+                if self._too_early_to_wrap_up(session, state):
+                    log.info("[%s] tracker said wrap_up with follow-up time left; staying in follow_up", self.sid)
+                    state["phase"] = "follow_up"
                 if state["phase"] != session.phase:
                     session.phase = state["phase"]
                     session.phase_started_at = utcnow()
@@ -652,8 +710,15 @@ class InterviewCall:
                 self.sid, phase, state["phase"], state["hint_level_given"], state["interview_over"], state["note"],
             )
             await self._send_state()
+            await self._apply_reasoning(state["phase"])
             if state["interview_over"]:
                 await self._after_goodbye()
+
+    @staticmethod
+    def _too_early_to_wrap_up(session: InterviewSession, state: dict) -> bool:
+        """The follow-up uses all the time left: only the clock (or Ren's goodbye) ends it."""
+        left = settings.interview_minutes * 60 - elapsed_seconds(session) - WRAP_UP_RESERVE_MINUTES * 60
+        return session.phase == "follow_up" and state["phase"] == "wrap_up" and left > 0 and not state["interview_over"]
 
     # ---- ending and the debrief -------------------------------------------------------
 
@@ -732,6 +797,7 @@ class InterviewCall:
             db.add(session)
             db.commit()
         log.info("[%s] debrief starts", self.sid)
+        await self._apply_reasoning("debrief")
         self._save("event", "user", "[debrief]", code=self.code)
         await self._send_state()
         self.debrief_opening = True
@@ -753,7 +819,7 @@ class InterviewCall:
         self._save("event", "user", "[debrief_notes]", meta=notes)
         log.info("[%s] assessment reached Ren", self.sid)
         await self.task.queue_frames(
-            [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.notes_text(notes)}], run_llm=False)]
+            [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.notes_text(notes, self._code_history())}], run_llm=False)]
         )
 
     async def _check_debrief_closed(self, text: str) -> None:
@@ -785,6 +851,7 @@ class InterviewCall:
         if self.finished:
             return
         self.finished = True
+        self._check_corrections()
         await asyncio.sleep(1.0)  # let the last words play out
         self._mark_ended()
         log.info("[%s] interview over; hanging up", self.sid)
@@ -793,6 +860,12 @@ class InterviewCall:
         await asyncio.sleep(0.5)
         if self.task:
             await self.task.queue_frame(EndFrame())
+
+    def _check_corrections(self) -> None:
+        """Once the debrief is over, add the points Ren took back in it to the written report."""
+        if self.in_debrief and self.notes_sent and not self.corrections_checked:
+            self.corrections_checked = True
+            asyncio.create_task(apply_debrief_corrections(self.session_id))
 
     def _mark_ended(self) -> None:
         with Session(engine) as db:
@@ -810,41 +883,44 @@ class InterviewCall:
     # ---- time and silence -----------------------------------------------------------
 
     async def _watch(self) -> None:
-        total = settings.interview_minutes * 60
         while not self.finished:
             await asyncio.sleep(2)
-            if self.choosing:
-                if time.monotonic() - self.choice_started >= settings.feedback_choice_seconds:
-                    await self.choose("report")  # no answer: the written report it is
-                continue
-            if self.in_debrief:
-                await self._watch_debrief()
-                continue
-            with Session(engine) as db:
-                session = self._session(db)
-                elapsed, phase = elapsed_seconds(session), session.phase
-            if not self.time_up_sent and elapsed >= total:
-                self.time_up_sent = True
-                await self.send_event("time_up")
-                continue
-            if self.bot_speaking or self.ending:
-                continue
-            # Nobody there for a long time: close the call instead of checking in forever.
-            away = time.monotonic() - self.last_candidate
-            if away >= settings.idle_end_seconds:
-                await self.send_event("idle", f"{round(away / 60)} minutes")
-                continue
-            # Check in after a silence that fits the phase, then wait twice as long each time,
-            # and stop after a few unanswered check-ins.
-            if self.silence_checks >= settings.max_silence_checks:
-                continue
-            first = settings.silence_check_seconds.get(phase, settings.silence_check_default_seconds)
-            limit = min(first * 2**self.silence_checks, 300)
-            quiet = time.monotonic() - self.last_activity
-            if quiet > limit:
-                self.last_activity = time.monotonic()
-                self.silence_checks += 1
-                await self.send_event("silence", f"{round(quiet)} seconds")
+            await self._watch_step()
+
+    async def _watch_step(self) -> None:
+        """One look at the clock: time up, nobody there, or a silence worth a check-in."""
+        if self.choosing:
+            if time.monotonic() - self.choice_started >= settings.feedback_choice_seconds:
+                await self.choose("report")  # no answer: the written report it is
+            return
+        if self.in_debrief:
+            await self._watch_debrief()
+            return
+        with Session(engine) as db:
+            session = self._session(db)
+            elapsed, phase = elapsed_seconds(session), session.phase
+        if not self.time_up_sent and elapsed >= settings.interview_minutes * 60:
+            self.time_up_sent = True
+            await self.send_event("time_up")
+            return
+        if self.bot_speaking or self.ending:
+            return
+        # Nobody there for a long time: close the call instead of checking in forever.
+        away = time.monotonic() - self.last_candidate
+        if away >= settings.idle_end_seconds:
+            await self.send_event("idle", f"{round(away / 60)} minutes")
+            return
+        # Check in after a silence that fits the phase, then wait twice as long each time,
+        # and stop after a few unanswered check-ins.
+        if self.silence_checks >= settings.max_silence_checks:
+            return
+        first = settings.silence_check_seconds.get(phase, settings.silence_check_default_seconds)
+        limit = min(first * 2**self.silence_checks, 300)
+        quiet = time.monotonic() - self.last_activity
+        if quiet > limit:
+            self.last_activity = time.monotonic()
+            self.silence_checks += 1
+            await self.send_event("silence", f"{round(quiet)} seconds")
 
     async def _watch_debrief(self) -> None:
         """No check-ins in the debrief: it closes after its time, or when the candidate goes quiet."""
@@ -867,7 +943,10 @@ class InterviewCall:
         system = interviewer_system_prompt(
             self.problem, settings.interview_minutes, self.language, THINK if settings.filter_incomplete_turns else None
         )
-        llm = _make_llm(system)
+        with Session(engine) as db:
+            phase = self._session(db).phase
+        llm = _make_llm(system, phase)
+        self.reasoning = ren_reasoning(_interviewer_model(), phase)
 
         history = self._history()
         self.rejoining = bool(history)
@@ -967,6 +1046,7 @@ class InterviewCall:
         @transport.event_handler("on_client_disconnected")
         async def on_disconnected(_transport, _client):
             log.info("[%s] candidate disconnected", self.sid)
+            self._check_corrections()
             await task.cancel()
 
         @task.rtvi.event_handler("on_client_message")

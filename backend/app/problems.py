@@ -25,6 +25,11 @@ class TrickyCase(BaseModel):
     why: str
 
 
+class FollowUp(BaseModel):
+    question: str
+    answer: str  # checked worked answer: the approach, its complexity and why it works
+
+
 class Problem(BaseModel):
     id: str
     title: str
@@ -42,7 +47,7 @@ class Problem(BaseModel):
     tricky_cases: list[TrickyCase] = Field(min_length=1)
     clarifying_questions: list[str]
     hints: list[str] = Field(min_length=3, max_length=3)
-    follow_ups: list[str] = Field(min_length=1)
+    follow_ups: list[FollowUp] = Field(min_length=1)
     common_mistakes: list[str]
 
     @field_validator("starter_code")

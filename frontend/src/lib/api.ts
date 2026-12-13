@@ -56,7 +56,8 @@ export type Verdict = 'no_hire' | 'lean_no_hire' | 'lean_hire' | 'hire' | 'not_e
 
 /** A moment that mattered, and how it came across to the interviewer. */
 export type Moment = {
-  time: string
+  time: string // for ordering only; never shown
+  when?: string // the moment in words (older reports have none)
   kind: 'strength' | 'concern'
   what: string
   read: string
@@ -71,6 +72,8 @@ export type ReportData = {
   moments: Moment[]
   scores: { area: ScoreArea; score: number; reason: string }[] // 1-5; 0 = not reached
   practise: { title: string; why: string; drill: string }[]
+  // Points Ren took back in the debrief, added when it ends.
+  corrections?: { point: string; correction: string }[]
 }
 
 async function json<T>(res: Response): Promise<T> {
