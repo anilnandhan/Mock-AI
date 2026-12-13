@@ -183,8 +183,9 @@ backend/
     services.py          speech-to-text, Ren's model, Kokoro voice
     turns.py             when the candidate's turn is over (coding-aware)
     processors.py        our pipeline steps: turn context, reply logger, usage
+  app/principles.py    the shared prompt principles (hint, correct, on the record...), each defined once
   app/interview/       the interview itself, no voice code
-    prompts.py           Ren's system prompt and the tracker's schema
+    prompts.py           Ren's system prompt, phase and debrief guidance, the tracker's schema
     turn_context.py      what Ren is told each turn (time, phase, hints, code)
     record.py            reading and writing the interview's messages
     tracker.py           records phase, hints and notes after each of Ren's replies
