@@ -93,7 +93,7 @@ def interview_record(session: InterviewSession, problem: Problem, rows: list[Mes
         "acceptable_approaches": problem.acceptable_approaches,
         "tricky_cases": [c.model_dump() for c in problem.tricky_cases],
         "common_mistakes": problem.common_mistakes,
-        "listed_follow_ups": [f.model_dump() for f in problem.follow_ups],
+        "follow_up_bank": [f.model_dump() for f in problem.follow_ups],
     }
     events = {m.display_text for m in interview if m.kind == "event"}
     ended = next((how for e, how in ENDINGS.items() if e in events), "the interviewer closed it")

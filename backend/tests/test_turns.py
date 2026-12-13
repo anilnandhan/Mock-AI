@@ -6,22 +6,11 @@ import time
 from pipecat.frames.frames import LLMMessagesAppendFrame
 
 from app.problems import all_problems
-from app.interview.prompts import interviewer_system_prompt
-from app.call.turns import THINK, TURN_COMPLETION, CodingAwareTurnGate, CodingAwareTurnStrategies
+from app.call.turns import TURN_COMPLETION, CodingAwareTurnGate, CodingAwareTurnStrategies
 
 
 def _problem():
     return next(iter(all_problems().values()))
-
-
-def test_coding_prompt_keeps_ren_silent_with_markers():
-    quiet = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    code_line = next(line for line in quiet.splitlines() if line.startswith("- code:") and "Answer direct" in line)
-    assert f"reply with only {THINK}" in code_line
-    assert "Mm-hm" not in code_line
-    # Without the turn markers she falls back to a short acknowledgement.
-    plain = interviewer_system_prompt(_problem(), 45, "cpp")
-    assert "Mm-hm" in next(line for line in plain.splitlines() if line.startswith("- code:") and "Answer direct" in line)
 
 
 class _Recorder(CodingAwareTurnGate):
@@ -74,12 +63,6 @@ def test_strategies_use_the_coding_aware_gate():
     assert len(gates) == 1 and gates[0] in strategies._stop_extension
 
 
-def test_check_ins_ask_for_status_not_hints():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    silence = next(line for line in prompt.splitlines() if line.startswith("- silence:"))
-    assert "Where are you at?" in silence
-    assert "Never offer a hint or ask whether they want one" in silence
-    assert "Never ask whether they want a hint" in prompt
 
 
 def _session_at(phase: str, elapsed_min: float, phase_min: float):
@@ -115,57 +98,20 @@ def test_other_phase_targets_are_pacing_only():
     assert "past its target" in text and "pacing only" in text
 
 
-def test_follow_up_rules_dig_until_satisfied():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    follow = next(line for line in prompt.splitlines() if line.startswith("- follow_up:") and "private notes" in line)
-    assert "until you are satisfied" in follow and "time and space complexity" in follow
-    assert "never state the answer, the pattern or the key observation" in follow
-    assert "about five minutes, move to wrap-up" not in follow
-    assert "never say you are out of time or over time" in prompt
 
 
-def test_ren_checks_before_calling_an_answer_wrong():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    assert "never ask for a recheck of something that is correct" in prompt
-    assert "You're right, my mistake" in prompt
 
 
-def test_feedback_never_blames_the_candidate_for_the_interviewers_mistake():
-    from app.report.prompts import FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT
-
-    assert "The interviewer can be wrong too" in FEEDBACK_STYLE
-    assert "The interviewer can be wrong too" in REPORT_SYSTEM_PROMPT
 
 
-def test_follow_ups_leave_the_route_to_the_candidate():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    follow = next(line for line in prompt.splitlines() if line.startswith("- follow_up:") and "private notes" in line)
-    assert '"What would you need to show?"' in follow
-    assert "Do not offer a way to think about it" in follow
 
 
-def test_feedback_counts_only_what_it_counted():
-    from app.report.prompts import REPORT_SYSTEM_PROMPT
-
-    assert "unless you counted them in the record" in REPORT_SYSTEM_PROMPT
 
 
-def test_follow_up_bar_is_a_plain_argument_not_hedging():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    follow = next(line for line in prompt.splitlines() if line.startswith("- follow_up:") and "private notes" in line)
-    assert "not a formal proof" in follow
-    assert "Judge what they said, not how sure they sounded" in follow
 
 
-def test_one_question_self_check():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    assert "count the things you are asking for, not the question marks" in prompt
 
 
-def test_report_quotes_only_exact_words():
-    from app.report.prompts import REPORT_SYSTEM_PROMPT
-
-    assert "only words that appear exactly in the transcript" in REPORT_SYSTEM_PROMPT
 
 
 def test_sim_repeat_check_ignores_drills():
@@ -176,21 +122,8 @@ def test_sim_repeat_check_ignores_drills():
     assert REPEAT.search("can you repeat that")
 
 
-def test_follow_ups_continue_past_the_listed_ones():
-    from app.interview.turn_context import build_turn_text
-
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    follow = next(line for line in prompt.splitlines() if line.startswith("- follow_up:") and "private notes" in line)
-    assert "keep going with follow-ups of your own" in follow
-    assert "Only ask a follow-up whose answer you are sure of" in follow
-    text = build_turn_text(_session_at("follow_up", 20, 8), "message", "hi", None)
-    assert "continue with your own" in text and "do not wrap up yet" in text
 
 
-def test_report_weighs_listed_follow_ups():
-    from app.report.prompts import REPORT_SYSTEM_PROMPT
-
-    assert "listed_follow_ups" in REPORT_SYSTEM_PROMPT and "are a bonus" in REPORT_SYSTEM_PROMPT
 
 
 def test_tracker_cannot_end_the_follow_up_early():
@@ -205,15 +138,6 @@ def test_tracker_cannot_end_the_follow_up_early():
     assert not InterviewCall._too_early_to_wrap_up(early, {"phase": "follow_up", "interview_over": False})
 
 
-def test_follow_ups_carry_checked_answers():
-    from app.problems import all_problems
-    from app.report.record import interview_record  # noqa: F401  (listed_follow_ups use the same shape)
-
-    for p in all_problems().values():
-        assert all(f.question.strip() and f.answer.strip() for f in p.follow_ups)
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    assert "comes with a checked answer" in prompt and "never read the answer out" in prompt
-    assert _problem().follow_ups[0].answer in prompt
 
 
 def test_sim_quiet_check_lets_ren_answer_a_finished_trace():
@@ -225,28 +149,8 @@ def test_sim_quiet_check_lets_ren_answer_a_finished_trace():
     assert not DONE.search("hmm okay that loop")
 
 
-def test_four_rules_come_first_and_cover_the_old_patches():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    rules = prompt.index("# Four rules behind every reply")
-    assert rules < prompt.index("# Interview phases")
-    for rule in ("1. Know before you speak.", "2. Say only what is true and on the record.",
-                 "3. One reaction, one question.", "4. The candidate does the work."):
-        assert rule in prompt
-    # What earlier fixes added, now as part of the rules:
-    assert "assume you may be the one who slipped" in prompt and "Let me check that" in prompt  # 1
-    assert "yourself included" in prompt and "never invent a mistake of your own" in prompt  # 2
-    assert "Never make a sweeping claim" in prompt  # 2
-    assert 'Not: "Walk me through it on one, two, and tell me the complexity."' in prompt  # 3
-    assert "count the things you are asking for, not the question marks" in prompt  # 3
-    assert "never show them the result" in prompt  # 4
-    assert "Never answer your own question" in prompt  # 3
-    assert "Do not comment on details they did not raise" in prompt  # 4
 
 
-def test_debrief_keeps_rules_1_to_3_but_teaches():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    assert "rule 4, staying neutral) no longer apply: now you teach" in prompt
-    assert "rules 1 to 3 still apply" in prompt
 
 
 def test_ren_thinks_only_where_she_judges():
@@ -261,28 +165,10 @@ def test_ren_thinks_only_where_she_judges():
 
 
 
-def test_feedback_describes_what_happened_exactly():
-    from app.report.prompts import FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT
-
-    for text in (FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT):
-        assert "Describe what happened exactly as the record shows" in text
-        assert "never move credit between them and the interviewer" in text
 
 
-def test_ren_never_mentions_her_notes():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    rule4 = prompt[prompt.index("4. The candidate does the work."):prompt.index("# Your goal")]
-    assert "never mention them, quote them" in rule4
 
 
-def test_quiet_while_unsure_they_are_done():
-    from sim.checks import DONE
-
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    assert "If you are not sure whether they are finished" in prompt and "in any later phase" in prompt
-    assert not DONE.search("hmm okay that loop looks right, min price first")
-    assert DONE.search("sorry, something just came up and i need to stop now")
-    assert DONE.search("can you take a look at my code")
 
 
 def test_a_reply_without_a_marker_is_still_spoken():
@@ -311,9 +197,6 @@ def test_a_reply_without_a_marker_is_still_spoken():
     assert pushed(None, talking=True) == []
 
 
-def test_any_correct_answer_is_accepted():
-    prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
-    assert "The checked answer is one correct answer, not the only one" in prompt
 
 
 def test_debrief_corrections_retry_a_dropped_connection(monkeypatch):
@@ -338,16 +221,8 @@ def test_debrief_corrections_retry_a_dropped_connection(monkeypatch):
     assert len(calls) == 2
 
 
-def test_feedback_never_counts_one_question_per_turn_against_them():
-    from app.report.prompts import REPORT_SYSTEM_PROMPT
-
-    assert "answering only what was asked is never a gap" in REPORT_SYSTEM_PROMPT
 
 
-def test_unfinished_code_gets_not_enough():
-    from app.report.prompts import REPORT_SYSTEM_PROMPT
-
-    assert "before they said their code was finished" in REPORT_SYSTEM_PROMPT
 
 
 def test_fact_check_replaces_only_quotes_it_finds(monkeypatch):

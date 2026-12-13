@@ -67,16 +67,17 @@ TURN_COMPLETION = UserTurnCompletionConfig(
     incomplete_long_marker=THINK,
     incomplete_short_timeout=6.0,
     incomplete_long_timeout=25.0,
+    # Only a reply that starts with the finished marker is spoken, so these re-prompts ask for
+    # it plainly with that reason (a [mid] or [wait] here would leave the candidate in silence).
     incomplete_short_prompt=(
-        f"(The candidate stopped mid-sentence a few seconds ago.) You MUST respond with {DONE} followed by a "
-        f"very short, natural nudge to continue, the way an interviewer would, such as \"{DONE} Mm-hm, go on.\" "
-        f"Do NOT output {MID} or {THINK}. One short sentence at most. Do not call any tool."
+        f"(The candidate stopped mid-sentence a few seconds ago.) Start your reply with {DONE}, since only a reply "
+        f"that starts with it is spoken, then give one very short, natural nudge to continue, the way an interviewer "
+        f"would, such as \"{DONE} Mm-hm, go on.\""
     ),
     incomplete_long_prompt=(
-        f"(The candidate has been thinking quietly for a while.) You MUST respond with {DONE} followed by one "
-        f"brief, warm sentence inviting them to think out loud, without giving any hint, such as \"{DONE} Take "
-        f"your time. Feel free to talk me through what you're considering.\" Do NOT output {MID} or {THINK}. "
-        "Do not call any tool."
+        f"(The candidate has been thinking quietly for a while.) Start your reply with {DONE}, since only a reply "
+        f"that starts with it is spoken, then give one brief, warm sentence inviting them to think out loud, with no "
+        f"hint in it, such as \"{DONE} Take your time. Feel free to talk me through what you're considering.\""
     ),
 )
 

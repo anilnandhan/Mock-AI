@@ -11,7 +11,7 @@ from .. import clock
 from ..config import settings
 from ..models import InterviewSession
 from ..problems import Problem
-from .prompts import PHASE_TARGET_MINUTES, WRAP_UP_RESERVE_MINUTES
+from .prompts import PHASE_TARGET_MINUTES, WRAP_UP_RESERVE_MINUTES, debrief_guide
 
 # message: the candidate spoke. typed: they typed in the chat. The rest are events.
 TurnEvent = Literal[
@@ -83,11 +83,13 @@ def build_turn_text(
     code: str | None,
     force_code: bool = False,
     hints: HintState | None = None,
+    guide: str | None = None,
 ) -> str:
     """The text Ren gets for this turn. Pure function, easy to test.
 
     The code is included only when it changed since it was last sent, unless
     force_code (after a reconnect, when the conversation was rebuilt without it).
+    guide is the phase guidance (prompts.phase_guide), sent when a phase starts.
     """
     if session.phase == "debrief":
         return _debrief_turn_text(event, text)
@@ -122,6 +124,8 @@ def build_turn_text(
         lines.append("note: Less than 5 minutes left. Start moving toward wrap-up.")
     if hints is not None and session.phase in HINT_PHASES:
         lines += hint_lines(hints, elapsed)
+    if guide:
+        lines.append(f"<phase_guide>\n{guide}\n</phase_guide>")
     lines.append("</turn_context>")
 
     if code is not None:
@@ -142,7 +146,12 @@ def build_turn_text(
             "sentence and continue from where you were.)"
         )
     elif event == "silence":
-        lines.append(f"(The candidate has been silent and not typing for {text or 'a while'}.)")
+        lines.append(
+            f"(The candidate has been silent and not typing for {text or 'a while'}. Check in with one short, neutral "
+            "status question that fits the phase, such as \"How's it going?\" while they code, or \"Talk me through what "
+            "you've tried so far\" while they work on the approach. Put no hint in it and do not offer one: silence "
+            "alone is never a reason for a hint; decide only from their answer.)"
+        )
     elif event == "idle":
         lines.append(
             f"(The candidate has not spoken, typed or changed their code for {text or 'a long time'}, and has not "
@@ -150,9 +159,9 @@ def build_turn_text(
             "sentences: say you are ending it here and they can start a new one any time.)"
         )
     elif event == "time_up":
-        lines.append("(Time is up.)")
+        lines.append("(Time is up. Wrap up in one or two sentences and end the interview.)")
     elif event == "end_early":
-        lines.append("(The candidate asked to end the interview now.)")
+        lines.append("(The candidate asked to end the interview now. Close politely and end the interview.)")
     return "\n".join(lines)
 
 
@@ -168,6 +177,7 @@ def _debrief_turn_text(event: TurnEvent, text: str) -> str:
             "(The interview is over and the candidate chose to talk it through. From now on you are their mentor, "
             "not their interviewer. Your fixed opening line follows; your private assessment of the interview follows that.)"
         )
+        lines.append(f"<debrief_guide>\n{debrief_guide()}\n</debrief_guide>")
     elif event == "reconnected":
         lines.append("(The candidate's connection dropped during the debrief and they have rejoined. Welcome them back in one short sentence and continue.)")
     elif event == "debrief_end":

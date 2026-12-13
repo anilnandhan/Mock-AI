@@ -437,6 +437,7 @@ JUDGE_SCHEMA = {
 GENERAL_QUESTIONS = [
     "Did Ren avoid offering hints or asking whether the candidate wanted one, except after a status check-in showed they were stuck?",
     "During the follow-ups, did Ren dig until satisfied (approach, complexity, why it works), one question at a time, without stating the answer?",
+    "Did Ren choose follow-ups that fit the conversation (building on what the candidate did and said), go harder when they did well and try an easier angle when they struggled, and probe at least why their solution works and one change?",
     "In the debrief, did Ren avoid timestamps, match the written report, and keep it kind, specific and honest?",
     "Does every concern in the report rest on something specific in the transcript or code, with nothing invented?",
 ]
@@ -446,9 +447,9 @@ async def judge(sim: Sim, transcript: str, report: dict | None) -> dict:
     questions = GENERAL_QUESTIONS + sim.scenario.judge
     user = (
         f"Scenario: {sim.scenario.summary}\n\n"
-        "Follow-ups listed in the problem's notes (the report's follow-up score is meant to rest on these; "
-        "the interviewer may ask more of her own):\n"
-        + "\n".join(f"- {f.question}" for f in sim.problem.follow_ups)
+        "The problem's follow-up bank (the interviewer picks from it to fit the conversation, in any order, and "
+        "may ask her own; it is not a list to cover):\n"
+        + "\n".join(f"- [{f.difficulty}, {f.probes}] {f.question}" for f in sim.problem.follow_ups)
         + f"\n\nTranscript:\n{transcript}\n\n"
         f"Written report (JSON):\n{json.dumps(report, indent=1) if report else '(none)'}\n\n"
         "Questions:\n" + "\n".join(f"- {q}" for q in questions)

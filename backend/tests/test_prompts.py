@@ -1,0 +1,195 @@
+"""The prompt standard (docs/PRODUCTION_PLAN.md, section 8).
+
+These tests check structure, not wording: each shared principle is defined once and reaches
+every prompt that needs it, phase guidance arrives when a phase starts, the debrief's
+instructions arrive when it starts, the report writes evidence before its verdict, and every
+prompt stays within its word budget. Behaviour itself is measured by the simulator.
+"""
+
+import re
+
+from app import principles
+from app.call.turns import THINK
+from app.interview.prompts import PHASE_GUIDE, PHASES, debrief_guide, interviewer_system_prompt, phase_guide
+from app.interview.tracker import tracker_system_prompt
+from app.interview.turn_context import build_turn_text, debrief_start_text
+from app.models import InterviewSession
+from app.problems import all_problems, get_problem
+from app.report.prompts import FEEDBACK_STYLE, REPORT_AREAS, REPORT_SCHEMA, REPORT_SYSTEM_PROMPT, SCORE_ANCHORS
+from tests.test_api import client, new_session  # noqa: F401  (fixture)
+
+# Word budgets. A fix that would go over one has to make room by tightening something else.
+BUDGET_REN_INSTRUCTIONS = 1400  # Ren's system prompt, without the problem and her notes
+BUDGET_PHASE_GUIDE = 300  # one phase plus the next
+BUDGET_DEBRIEF_GUIDE = 1250  # sent once, when the debrief starts
+BUDGET_REPORT = 1800  # the report's system prompt
+
+
+def _problem():
+    return get_problem("best-time-to-buy-sell-stock")
+
+
+def _ren(quiet=THINK):
+    return interviewer_system_prompt(_problem(), 45, "cpp", quiet)
+
+
+def _instructions(prompt: str) -> str:
+    """Ren's instructions: her system prompt without the problem and her notes."""
+    return prompt[: prompt.index("# Problem shown to the candidate")]
+
+
+def _words(text: str) -> int:
+    return len(text.split())
+
+
+# ---- shared principles, defined once ------------------------------------------------------
+
+
+def test_each_principle_reaches_every_prompt_that_needs_it():
+    ren, tracker = _ren(), tracker_system_prompt(_problem())
+    assert principles.HINT in ren and principles.HINT in tracker  # one definition of a hint
+    assert principles.CORRECT in ren and principles.CORRECT in FEEDBACK_STYLE  # any correct approach counts
+    for text in (principles.ON_THE_RECORD, principles.ONE_THING, principles.INTERVIEWER_CAN_BE_WRONG,
+                 principles.SPEECH, principles.NO_TIMES):
+        assert text in FEEDBACK_STYLE
+    assert FEEDBACK_STYLE in REPORT_SYSTEM_PROMPT and FEEDBACK_STYLE in debrief_guide()  # report and debrief agree
+
+
+def test_hints_count_in_every_phase_including_follow_ups():
+    assert "follow-ups included" in principles.HINT
+    assert "In follow-ups, use the same three strengths" in _ren()
+    assert "In follow-ups, use the same three strengths" in tracker_system_prompt(_problem())
+
+
+def test_no_problem_specific_examples_in_the_instructions():
+    """Examples in the instructions are generic: none comes from one problem and reaches the others."""
+    text = _instructions(_ren()).lower() + phase_guide("follow_up").lower() + debrief_guide().lower()
+    for p in all_problems().values():
+        for word in re.findall(r"[a-z]{6,}", p.title.lower()):
+            assert word not in text, f"{word!r} from {p.title} is in the generic instructions"
+    for word in ("trades", "stock", "profit"):
+        assert word not in text
+
+
+# ---- Ren: a short system prompt, phase guidance when a phase starts ------------------------
+
+
+def test_ren_system_prompt_order():
+    prompt = _ren()
+    order = ["# How your words are delivered", "# Four principles behind every reply", "# Hints",
+             "# While they write in the editor", "# Your notes", "# Each turn",
+             "# Problem shown to the candidate", "# Private notes"]
+    positions = [prompt.index(h) for h in order]
+    assert positions == sorted(positions)
+    for rule in ("1. Know before you speak.", "2. Say only what is true and on the record.",
+                 "3. One reaction, one question.", "4. The candidate does the work."):
+        assert rule in prompt
+
+
+def test_phase_and_debrief_guidance_stay_out_of_the_system_prompt():
+    prompt = _ren()
+    for text in PHASE_GUIDE.values():
+        assert text not in prompt
+    assert "take off the interviewer hat" not in prompt and FEEDBACK_STYLE not in prompt
+
+
+def test_quiet_while_they_write_in_any_phase():
+    assert f"reply with only {THINK} and no words" in _ren()
+    assert "Mm-hm" in _ren(quiet=None)  # without turn markers, a short acknowledgement
+
+
+def test_phase_guide_brings_this_phase_and_the_next():
+    for phase, nxt in zip(PHASES, PHASES[1:]):
+        guide = phase_guide(phase)
+        assert f"\n{phase}: " in guide and f"next, {nxt}: " in guide and "one thing per turn" in guide
+    assert "next," not in phase_guide("wrap_up")
+    assert phase_guide("debrief") == ""
+
+
+def test_guidance_is_sent_once_per_phase_and_again_after_a_rejoin(client):  # noqa: F811
+    from app.call import interview_call as voice
+
+    sid = new_session(client)
+    call = voice.InterviewCall(sid, _problem(), connection=None)
+    first = call._turn_text("start", "")
+    assert "<phase_guide>" in first and PHASE_GUIDE["intro"] in first
+    assert "<phase_guide>" not in call._turn_text("message", "can the array be empty")
+
+    call.record.set_phase("approach")
+    moved = call._turn_text("message", "I would use a nested loop")
+    assert PHASE_GUIDE["approach"] in moved and PHASE_GUIDE["code"] in moved  # this phase and the next
+    assert "<phase_guide>" not in call._turn_text("message", "that's O of n squared")
+
+    rejoined = voice.InterviewCall(sid, _problem(), connection=None)  # the call is rebuilt on a rejoin
+    assert PHASE_GUIDE["approach"] in rejoined._turn_text("reconnected", "")
+
+
+def test_debrief_guidance_arrives_when_the_debrief_starts():
+    text = debrief_start_text()
+    assert "<debrief_guide>" in text and debrief_guide() in text
+    assert "principles 1 to 3 still apply" in debrief_guide()
+
+
+def test_events_carry_their_own_instructions():
+    session = InterviewSession(problem_id="x", phase="code")
+    silence = build_turn_text(session, "silence", "90 seconds", None)
+    assert "status question" in silence and "never a reason for a hint" in silence
+    assert "end the interview" in build_turn_text(session, "time_up", "", None)
+    assert "end the interview" in build_turn_text(session, "end_early", "", None)
+
+
+# ---- report: evidence before the verdict, an anchored scale --------------------------------
+
+
+def test_report_writes_evidence_before_its_verdict():
+    order = REPORT_SCHEMA["required"]
+    assert order.index("moments") < order.index("scores") < order.index("verdict")
+    assert list(REPORT_SCHEMA["properties"]) == order  # the model writes fields in this order
+
+
+def test_every_area_has_an_anchored_scale():
+    for area in REPORT_AREAS:
+        line = next(line for line in SCORE_ANCHORS.splitlines() if line.startswith(f"- {area}:"))
+        for score in "54321":
+            assert re.search(rf"\b{score} ", line), f"{area} has no anchor for {score}"
+    assert SCORE_ANCHORS in REPORT_SYSTEM_PROMPT
+
+
+def test_unfinished_code_gets_not_enough():
+    assert "not_enough" in REPORT_SYSTEM_PROMPT and "before they said their code was finished" in REPORT_SYSTEM_PROMPT
+
+
+# ---- word budgets ---------------------------------------------------------------------------
+
+
+def test_prompts_stay_within_their_word_budgets():
+    for p in all_problems().values():
+        assert _words(_instructions(interviewer_system_prompt(p, 45, "cpp", THINK))) <= BUDGET_REN_INSTRUCTIONS
+    for phase in PHASES:
+        assert _words(phase_guide(phase)) <= BUDGET_PHASE_GUIDE, phase
+    assert _words(debrief_guide()) <= BUDGET_DEBRIEF_GUIDE
+    assert _words(REPORT_SYSTEM_PROMPT) <= BUDGET_REPORT
+
+
+def test_verdict_follows_the_core_scores():
+    assert "2 or lower in any of them means at most lean_no_hire" in REPORT_SYSTEM_PROMPT
+
+
+# ---- follow-ups: chosen from the conversation, the bank is context --------------------------
+
+
+def test_every_follow_up_is_tagged_and_the_bank_shows_the_tags():
+    for p in all_problems().values():
+        for f in p.follow_ups:
+            assert f.difficulty in ("easier", "same", "harder") and f.probes and f.answer.strip()
+    notes = _ren()[_ren().index("# Private notes"):]
+    f = _problem().follow_ups[0]
+    assert f"[{f.difficulty}, {f.probes}] Q: {f.question}" in notes and f.answer in notes
+
+
+def test_follow_ups_follow_the_conversation_not_a_list():
+    guide = PHASE_GUIDE["follow_up"]
+    assert "from where the conversation is" in guide and "no list to cover" in guide
+    assert "go harder" in guide and "easier angle" in guide  # difficulty adapts both ways
+    assert "why their solution works and one change" in guide  # the light coverage goal
+    assert "follow_up_bank" in REPORT_SYSTEM_PROMPT and "not how many questions they covered" in REPORT_SYSTEM_PROMPT

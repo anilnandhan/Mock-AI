@@ -27,7 +27,7 @@ from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 from .. import clock
 from ..config import settings
 from ..interview import debrief
-from ..interview.prompts import WRAP_UP_RESERVE_MINUTES
+from ..interview.prompts import PHASE_GUIDE, WRAP_UP_RESERVE_MINUTES, phase_guide
 from ..interview.reasoning import interviewer_model, ren_reasoning
 from ..interview.record import SessionRecord
 from ..interview.tracker import track
@@ -90,6 +90,9 @@ class InterviewCall:
         self.notes_sent = False  # the assessment has reached Ren's conversation
         self.candidate_talking = False
         self.reasoning: dict = {}  # Ren's current thinking setting (ren_reasoning)
+        # The phase whose guidance Ren last got in the turn context (prompts.phase_guide). None on a
+        # new or rebuilt call, so the current phase's guidance is sent again after a rejoin.
+        self.guided_phase: str | None = None
 
     # ---- what the pipeline tells the call ------------------------------------------
 
@@ -195,7 +198,13 @@ class InterviewCall:
         with self.record.open() as db:
             session = self.record.session(db)
             hints = self.record.hints(db)  # this turn's words are already saved, so they count as a try
-            body = build_turn_text(session, event, text, self.code, force_code=self.rejoining, hints=hints)
+            guide = None
+            if session.phase != self.guided_phase and session.phase in PHASE_GUIDE:
+                # A phase just started (or the call was rebuilt): send its guidance once.
+                guide, self.guided_phase = phase_guide(session.phase), session.phase
+            body = build_turn_text(
+                session, event, text, self.code, force_code=self.rejoining, hints=hints, guide=guide
+            )
             if session.last_code_sent != self.code or self.rejoining:
                 session.last_code_sent = self.code
                 db.add(session)
