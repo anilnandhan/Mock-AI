@@ -18,3 +18,4 @@ backend/models/
 prototype/voice/.venv/
 prototype/voice/logs/
 voice-samples/
+backend/sim/runs/
