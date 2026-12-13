@@ -15,12 +15,7 @@ from app.config import settings
 def client(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(engine)
-    monkeypatch.setattr(db_module, "engine", engine)
-    from app import report, usage, voice
-
-    monkeypatch.setattr(voice, "engine", engine)
-    monkeypatch.setattr(report, "engine", engine)
-    monkeypatch.setattr(usage, "engine", engine)  # cost records go to the test database too
+    monkeypatch.setattr(db_module, "engine", engine)  # every module reads the engine from app.db
     monkeypatch.setattr(main, "init_db", lambda: None)
     monkeypatch.setattr(settings, "llm_provider", "anthropic")
     monkeypatch.setattr(settings, "tts_enabled", False)  # never download or load the voice model
@@ -29,7 +24,7 @@ def client(monkeypatch):
         with Session(engine) as s:
             yield s
 
-    main.app.dependency_overrides[main.get_db] = override_db
+    main.app.dependency_overrides[db_module.get_db] = override_db
     with TestClient(main.app) as c:
         yield c
     main.app.dependency_overrides.clear()
@@ -102,7 +97,7 @@ def test_call_refused_after_interview_ended(client):
 
 
 def test_turn_text_includes_code_only_when_changed():
-    from app.interviewer import build_turn_text
+    from app.interview.turn_context import build_turn_text
     from app.models import InterviewSession
 
     s = InterviewSession(problem_id="best-time-to-buy-sell-stock", last_code_sent="int x;")
@@ -116,7 +111,7 @@ def test_new_candidate_words_get_turn_context_once(client):
     """The call adds time, phase and changed code to the newest candidate message only."""
     from pipecat.processors.aggregators.llm_context import LLMContext
 
-    from app import voice
+    from app.call import interview_call as voice
     from app.problems import get_problem
 
     sid = new_session(client)
@@ -151,7 +146,8 @@ def test_tracker_records_state_after_rens_reply(client, monkeypatch):
     import json
     from types import SimpleNamespace
 
-    from app import tracker, voice
+    from app.call import interview_call as voice
+    from app.interview import tracker
     from app.models import InterviewSession, Message
     from app.problems import get_problem
 
@@ -177,7 +173,7 @@ def test_tracker_records_state_after_rens_reply(client, monkeypatch):
     sid = new_session(client)
     call = voice.InterviewCall(sid, get_problem("best-time-to-buy-sell-stock"), connection=None)
     call.heard = ["can prices repeat"]
-    message_id = call._save("ai", "assistant", "Yes, they can. Try thinking about the minimum so far.")
+    message_id = call.record.save("ai", "assistant", "Yes, they can. Try thinking about the minimum so far.")
     asyncio.run(call._track("Yes, they can. Try thinking about the minimum so far.", message_id))
 
     assert "can prices repeat" in sent[0]["messages"][0]["content"]
@@ -191,7 +187,7 @@ def test_tracker_records_state_after_rens_reply(client, monkeypatch):
 
 def test_hint_pacing_in_turn_context():
     """Ren sees the hints she gave and is held back from giving the next one too soon."""
-    from app.interviewer import HintState, hint_lines
+    from app.interview.turn_context import HintState, hint_lines
 
     assert "none" in hint_lines(HintState([], 0), 300)[0]
     soon = hint_lines(HintState([(1, 380)], 3), 400)
@@ -207,7 +203,7 @@ def test_hints_come_from_tracked_replies(client):
     """Hint history is read from the tracker's records; the follow-up's hints do not count."""
     import json
 
-    from app import voice
+    from app.call import interview_call as voice
     from app.models import InterviewSession
     from app.problems import get_problem
 
@@ -218,12 +214,12 @@ def test_hints_come_from_tracked_replies(client):
         db.add(s)
         db.commit()
     call = voice.InterviewCall(sid, get_problem("best-time-to-buy-sell-stock"), connection=None)
-    call._save("candidate", "user", "no idea")
-    call._save("ai", "assistant", "Think about the lowest price so far.", meta={"hint_level_given": 1})
-    call._save("candidate", "user", "still not sure")
-    call._save("ai", "assistant", "What would you track?", meta={"hint_level_given": 0})
+    call.record.save("candidate", "user", "no idea")
+    call.record.save("ai", "assistant", "Think about the lowest price so far.", meta={"hint_level_given": 1})
+    call.record.save("candidate", "user", "still not sure")
+    call.record.save("ai", "assistant", "What would you track?", meta={"hint_level_given": 0})
     with Session(db_module.engine) as db:
-        hints = call._hints(db)
+        hints = call.record.hints(db)
     assert [level for level, _ in hints.given] == [1] and hints.tries_since_last == 1
 
     with Session(db_module.engine) as db:
@@ -231,9 +227,9 @@ def test_hints_come_from_tracked_replies(client):
         s.phase = "follow_up"
         db.add(s)
         db.commit()
-    call._save("ai", "assistant", "Try greedy.", meta={"hint_level_given": 2})
+    call.record.save("ai", "assistant", "Try greedy.", meta={"hint_level_given": 2})
     with Session(db_module.engine) as db:
-        assert [level for level, _ in call._hints(db).given] == [1]
+        assert [level for level, _ in call.record.hints(db).given] == [1]
     assert "hints given" not in call._turn_text("message", "ok")  # not shown after the main problem
 
 
@@ -243,7 +239,7 @@ def test_first_clause_is_spoken_early():
 
     from pipecat.utils.text.base_text_aggregator import TextType
 
-    from app.voice import FirstClauseAggregator
+    from app.call.services import FirstClauseAggregator
 
     async def pieces(chunks: list[str]) -> list[str]:
         agg = FirstClauseAggregator(aggregation_type=TextType.SENTENCE)
@@ -264,9 +260,9 @@ def test_silence_check_ins_stop_and_idle_call_closes(client, monkeypatch):
     import asyncio
     import time
 
-    from app import voice
+    from app.call import interview_call as voice
     from app.config import settings
-    from app.interviewer import build_turn_text
+    from app.interview.turn_context import build_turn_text
     from app.models import InterviewSession
     from app.problems import get_problem
 
@@ -283,11 +279,11 @@ def test_silence_check_ins_stop_and_idle_call_closes(client, monkeypatch):
         call._ticks = getattr(call, "_ticks", 0) + 1
 
     monkeypatch.setattr(call, "send_event", fake_send)
-    monkeypatch.setattr(voice.asyncio, "sleep", one_tick)
+    monkeypatch.setattr(asyncio, "sleep", one_tick)
 
     def tick():
         call.finished, call._ticks = False, 0
-        asyncio.run(call._watch())
+        asyncio.run(call.watch())
 
     now = time.monotonic()
     # The first check-in waits for a silence that fits the phase: longer while they read.

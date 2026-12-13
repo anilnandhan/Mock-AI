@@ -6,7 +6,9 @@ import json
 from sqlmodel import Session
 
 from app import db as db_module
-from app import debrief, report
+from app.interview import debrief
+from app.report import generate as report
+from app.report.record import code_history
 from app.models import Message, Report
 from tests.test_api import client, new_session  # noqa: F401  (fixture)
 from tests.test_debrief import NOTES
@@ -30,7 +32,7 @@ def test_code_history_shows_the_finished_code_and_later_logic_changes():
         _msg("dry_run", 1020, FIXED + "// 1 1 2 2\n"),
         _msg("follow_up", 1300, FIXED + "// notes on large k\n"),
     ]
-    history = report.code_history(rows)
+    history = code_history(rows)
     assert "when they said it was finished" in history and "(at 13:20)" in history
     assert BUGGY.strip() in history  # the code they called finished, in full
     assert "change to the logic at 17:00" in history
@@ -48,7 +50,7 @@ def test_fix_typed_before_the_first_trace_still_shows_the_bug():
         _msg("dry_run", 383, FIXED, text="wait that's wrong, fixing it"),
         _msg("follow_up", 600, FIXED),
     ]
-    history = report.code_history(rows)
+    history = code_history(rows)
     assert "when they said it was finished (at 05:40)" in history
     assert BUGGY.strip() in history.split("change to the logic")[0]
     assert "change to the logic at 06:23" in history
@@ -56,7 +58,7 @@ def test_fix_typed_before_the_first_trace_still_shows_the_bug():
 
 
 def test_no_code_history_before_the_dry_run():
-    assert report.code_history([_msg("code", 600, "x = 1")]) == ""
+    assert code_history([_msg("code", 600, "x = 1")]) == ""
 
 
 def test_debrief_notes_describe_moments_in_words():

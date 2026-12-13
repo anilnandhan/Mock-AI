@@ -1,6 +1,6 @@
 """Interview simulator: a whole mock interview, debrief and report, in text, in a few minutes.
 
-Ren runs exactly as in a live call (voice.InterviewCall: her system prompt, turn context,
+Ren runs exactly as in a live call (app.call.interview_call.InterviewCall: her system prompt, turn context,
 turn markers, phase tracker, silence watcher, goodbye, debrief, assessment and debrief
 corrections). Only the audio is replaced: a second model plays the candidate, and a fake
 clock jumps over silences and typing, so a 45-minute interview takes a few minutes.
@@ -22,22 +22,24 @@ import sys
 import time as _time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 RUNS = Path(__file__).parent / "runs"
 RUNS.mkdir(exist_ok=True)
 os.environ["DATABASE_URL"] = f"sqlite:///{RUNS / 'sim.db'}"
 
 from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame, LLMUpdateSettingsFrame, TTSSpeakFrame  # noqa: E402
-from sqlmodel import Session, select  # noqa: E402
+from sqlmodel import Session  # noqa: E402
 
-from app import interviewer, usage, voice  # noqa: E402
+from app import clock, usage  # noqa: E402
+from app.call import turns  # noqa: E402
+from app.call.interview_call import InterviewCall  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.db import engine, init_db  # noqa: E402
-from app.interviewer import elapsed_seconds, fmt_mmss  # noqa: E402
+from app.interview.turn_context import elapsed_seconds, fmt_mmss  # noqa: E402
 from app.models import InterviewSession, Report  # noqa: E402
 from app.problems import all_problems  # noqa: E402
-from app.prompts import interviewer_system_prompt  # noqa: E402
+from app.interview.prompts import interviewer_system_prompt  # noqa: E402
+from app.interview.reasoning import interviewer_model, ren_reasoning  # noqa: E402
 from app.providers.anthropic_provider import get_client  # noqa: E402
 
 from .checks import run_checks  # noqa: E402
@@ -45,7 +47,7 @@ from .scenarios import SCENARIOS, Scenario  # noqa: E402
 
 CANDIDATE_MODEL = "claude-haiku-5-5"
 JUDGE_MODEL = "claude-opus-5-5"
-MARKERS = (voice.DONE, voice.MID, voice.THINK)
+MARKERS = (turns.DONE, turns.MID, turns.THINK)
 SPEAK_RATE = 2.6  # words per second
 MAX_STEPS = 160
 
@@ -68,9 +70,8 @@ class Clock:
 
 
 CLOCK = Clock()
-voice.time = SimpleNamespace(monotonic=CLOCK.mono)
-voice.utcnow = CLOCK.now
-interviewer.utcnow = CLOCK.now
+clock.monotonic = CLOCK.mono  # the whole app reads time through app.clock
+clock.utcnow = CLOCK.now
 
 
 # ---- the call, minus the audio ---------------------------------------------------------
@@ -147,9 +148,9 @@ class Sim:
             db.commit()
             self.session_id = session.id
         usage.current_session.set(self.session_id)
-        self.call = voice.InterviewCall(self.session_id, self.problem, connection=None)
+        self.call = InterviewCall(self.session_id, self.problem, connection=None)
         self.call.task = FakeTask(self)
-        self.call.reasoning = voice.ren_reasoning(voice._interviewer_model(), "intro")  # as in InterviewCall.run
+        self.call.reasoning = ren_reasoning(interviewer_model(), "intro")  # as in InterviewCall.run
         send_event = self.call.send_event
 
         async def tagged_send_event(event, text=""):
@@ -161,8 +162,8 @@ class Sim:
         self.call.send_event = tagged_send_event
         self.context = Context()
         self.call.context = self.context
-        self.system = interviewer_system_prompt(self.problem, settings.interview_minutes, scenario.language, voice.THINK)
-        self.system += "\n\n" + voice.TURN_COMPLETION.completion_instructions
+        self.system = interviewer_system_prompt(self.problem, settings.interview_minutes, scenario.language, turns.THINK)
+        self.system += "\n\n" + turns.TURN_COMPLETION.completion_instructions
 
     # ---- bookkeeping ----
 
@@ -210,8 +211,8 @@ class Sim:
 
     async def ren_reply(self) -> str | None:
         """One of Ren's replies, with its turn marker. Returns the marker."""
-        model = voice._interviewer_model()
-        # The same thinking setting as the live call for this phase (voice.ren_reasoning).
+        model = interviewer_model()
+        # The same thinking setting as the live call for this phase (app.interview.reasoning.ren_reasoning).
         r = self.call.reasoning
         kwargs = {}
         if r.get("thinking"):
@@ -236,7 +237,7 @@ class Sim:
         meta = dict(source="llm", marker=marker, trigger=self.trigger, after_text=self.last_candidate_text,
                     while_typing=self.typing, first_word_s=round(first_word, 2) if first_word else None,
                     thinking=(r.get("thinking") or {}).get("type"))
-        if marker in (voice.MID, voice.THINK):
+        if marker in (turns.MID, turns.THINK):
             self.context.messages.append({"role": "assistant", "content": marker})
             self.log("ren", marker, **meta)
             return marker
@@ -248,21 +249,11 @@ class Sim:
         return marker
 
     async def ren_spoke(self, text: str) -> None:
-        """Ren finished saying something (voice.InterviewCall.run: on_assistant_turn_stopped)."""
+        """Ren finished saying something (InterviewCall.ren_said)."""
         call = self.call
         call.bot_speaking = True
         CLOCK.advance(len(text.split()) / SPEAK_RATE)
-        call.bot_speaking = False
-        call.last_activity = CLOCK.mono()
-        if call.greeting_left:
-            call.greeting_said.append(text)
-            call.greeting_left -= 1
-            if call.greeting_left:
-                return
-            call._save("ai", "assistant", " ".join(call.greeting_said))
-            await call._set_phase("clarify")
-            return
-        call._after_reply(text, False)
+        await call.ren_said(text, interrupted=False)
         await self.settle()
         for data in self.server_messages:
             if data.get("type") == "choose_feedback" and not data.get("seen"):
@@ -276,11 +267,7 @@ class Sim:
         """The candidate finished a turn (on_user_turn_message_added, then the turn context)."""
         call = self.call
         CLOCK.advance(len(text.split()) / SPEAK_RATE)
-        call.candidate_talking = False
-        call.silence_checks = 0
-        call._save("candidate", "user", text, code=call.code)
-        call.heard.append(text)
-        call.last_activity = call.last_candidate = CLOCK.mono()
+        call.candidate_said(text)
         self.log("candidate", text)
         self.last_candidate_text = text
         self.context.messages.append({"role": "user", "content": text})
@@ -311,11 +298,11 @@ class Sim:
 
     async def after_incomplete(self, marker: str, action: dict) -> None:
         """Ren judged the turn unfinished: Pipecat waits, then nudges (none while coding)."""
-        timeout = voice.TURN_COMPLETION.incomplete_short_timeout if marker == voice.MID else voice.TURN_COMPLETION.incomplete_long_timeout
+        timeout = turns.TURN_COMPLETION.incomplete_short_timeout if marker == turns.MID else turns.TURN_COMPLETION.incomplete_long_timeout
         CLOCK.advance(timeout)
-        if self.call._coding():
+        if self.call.coding():
             return
-        prompt = voice.TURN_COMPLETION.incomplete_short_prompt if marker == voice.MID else voice.TURN_COMPLETION.incomplete_long_prompt
+        prompt = turns.TURN_COMPLETION.incomplete_short_prompt if marker == turns.MID else turns.TURN_COMPLETION.incomplete_long_prompt
         self.context.messages.append({"role": "user", "content": prompt})
         self.trigger = "reprompt"
         await self.ren_reply()
@@ -402,7 +389,7 @@ class Sim:
             kind = act["action"]
             if kind == "speak" and act.get("say", "").strip():
                 marker = await self.candidate_said(act["say"].strip())
-                if marker in (voice.MID, voice.THINK):
+                if marker in (turns.MID, turns.THINK):
                     note = "(Ren said nothing; she is waiting for you to go on.)"
                     nxt = await self.candidate_action(note)
                     if nxt["action"] == "speak" and nxt.get("say", "").strip():

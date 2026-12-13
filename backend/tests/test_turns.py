@@ -6,8 +6,8 @@ import time
 from pipecat.frames.frames import LLMMessagesAppendFrame
 
 from app.problems import all_problems
-from app.prompts import interviewer_system_prompt
-from app.voice import THINK, TURN_COMPLETION, CodingAwareTurnGate, CodingAwareTurnStrategies
+from app.interview.prompts import interviewer_system_prompt
+from app.call.turns import THINK, TURN_COMPLETION, CodingAwareTurnGate, CodingAwareTurnStrategies
 
 
 def _problem():
@@ -96,7 +96,7 @@ def _session_at(phase: str, elapsed_min: float, phase_min: float):
 
 def test_follow_up_uses_the_time_left():
     from app.config import settings
-    from app.interviewer import build_turn_text
+    from app.interview.turn_context import build_turn_text
 
     total = settings.interview_minutes
     # Well into the follow-up but with time left: no "over time", and how long is left.
@@ -109,7 +109,7 @@ def test_follow_up_uses_the_time_left():
 
 
 def test_other_phase_targets_are_pacing_only():
-    from app.interviewer import build_turn_text
+    from app.interview.turn_context import build_turn_text
 
     text = build_turn_text(_session_at("clarify", 10, 9), "message", "hi", None)
     assert "past its target" in text and "pacing only" in text
@@ -131,7 +131,7 @@ def test_ren_checks_before_calling_an_answer_wrong():
 
 
 def test_feedback_never_blames_the_candidate_for_the_interviewers_mistake():
-    from app.prompts import FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT
+    from app.report.prompts import FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT
 
     assert "The interviewer can be wrong too" in FEEDBACK_STYLE
     assert "The interviewer can be wrong too" in REPORT_SYSTEM_PROMPT
@@ -145,7 +145,7 @@ def test_follow_ups_leave_the_route_to_the_candidate():
 
 
 def test_feedback_counts_only_what_it_counted():
-    from app.prompts import REPORT_SYSTEM_PROMPT
+    from app.report.prompts import REPORT_SYSTEM_PROMPT
 
     assert "unless you counted them in the record" in REPORT_SYSTEM_PROMPT
 
@@ -163,7 +163,7 @@ def test_one_question_self_check():
 
 
 def test_report_quotes_only_exact_words():
-    from app.prompts import REPORT_SYSTEM_PROMPT
+    from app.report.prompts import REPORT_SYSTEM_PROMPT
 
     assert "only words that appear exactly in the transcript" in REPORT_SYSTEM_PROMPT
 
@@ -177,7 +177,7 @@ def test_sim_repeat_check_ignores_drills():
 
 
 def test_follow_ups_continue_past_the_listed_ones():
-    from app.interviewer import build_turn_text
+    from app.interview.turn_context import build_turn_text
 
     prompt = interviewer_system_prompt(_problem(), 45, "cpp", THINK)
     follow = next(line for line in prompt.splitlines() if line.startswith("- follow_up:") and "private notes" in line)
@@ -188,13 +188,13 @@ def test_follow_ups_continue_past_the_listed_ones():
 
 
 def test_report_weighs_listed_follow_ups():
-    from app.prompts import REPORT_SYSTEM_PROMPT
+    from app.report.prompts import REPORT_SYSTEM_PROMPT
 
     assert "listed_follow_ups" in REPORT_SYSTEM_PROMPT and "are a bonus" in REPORT_SYSTEM_PROMPT
 
 
 def test_tracker_cannot_end_the_follow_up_early():
-    from app.voice import InterviewCall
+    from app.call.interview_call import InterviewCall
 
     early = _session_at("follow_up", 18, 8)
     late = _session_at("follow_up", 43, 20)
@@ -207,7 +207,7 @@ def test_tracker_cannot_end_the_follow_up_early():
 
 def test_follow_ups_carry_checked_answers():
     from app.problems import all_problems
-    from app.report import interview_record  # noqa: F401  (listed_follow_ups use the same shape)
+    from app.report.record import interview_record  # noqa: F401  (listed_follow_ups use the same shape)
 
     for p in all_problems().values():
         assert all(f.question.strip() and f.answer.strip() for f in p.follow_ups)
@@ -250,7 +250,7 @@ def test_debrief_keeps_rules_1_to_3_but_teaches():
 
 
 def test_ren_thinks_only_where_she_judges():
-    from app.voice import ren_reasoning
+    from app.interview.reasoning import ren_reasoning
 
     m = "claude-sonnet-5-5"
     for phase in ("approach", "code", "dry_run", "follow_up", "debrief"):
@@ -262,7 +262,7 @@ def test_ren_thinks_only_where_she_judges():
 
 
 def test_feedback_describes_what_happened_exactly():
-    from app.prompts import FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT
+    from app.report.prompts import FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT
 
     for text in (FEEDBACK_STYLE, REPORT_SYSTEM_PROMPT):
         assert "Describe what happened exactly as the record shows" in text
@@ -292,7 +292,7 @@ def test_a_reply_without_a_marker_is_still_spoken():
     from pipecat.frames.frames import LLMMarkerResponseFrame, TTSSpeakFrame
     from pipecat.processors.frame_processor import FrameDirection
 
-    from app.voice import ReplyLogger
+    from app.call.processors import ReplyLogger
 
     def pushed(marker, talking=False):
         logger = ReplyLogger(SimpleNamespace(sid="t", candidate_talking=talking, bot_speaking=False))
@@ -319,7 +319,7 @@ def test_any_correct_answer_is_accepted():
 def test_debrief_corrections_retry_a_dropped_connection(monkeypatch):
     import asyncio
 
-    from app import debrief
+    from app.interview import debrief
 
     calls = []
 
@@ -339,13 +339,13 @@ def test_debrief_corrections_retry_a_dropped_connection(monkeypatch):
 
 
 def test_feedback_never_counts_one_question_per_turn_against_them():
-    from app.prompts import REPORT_SYSTEM_PROMPT
+    from app.report.prompts import REPORT_SYSTEM_PROMPT
 
     assert "answering only what was asked is never a gap" in REPORT_SYSTEM_PROMPT
 
 
 def test_unfinished_code_gets_not_enough():
-    from app.prompts import REPORT_SYSTEM_PROMPT
+    from app.report.prompts import REPORT_SYSTEM_PROMPT
 
     assert "before they said their code was finished" in REPORT_SYSTEM_PROMPT
 
@@ -355,7 +355,7 @@ def test_fact_check_replaces_only_quotes_it_finds(monkeypatch):
     import json as _json
     from types import SimpleNamespace
 
-    from app import report
+    from app.report import fact_check as report
     from app.config import settings
 
     monkeypatch.setattr(settings, "report_check_model", "fake")

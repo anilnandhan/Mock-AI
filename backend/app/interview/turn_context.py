@@ -1,14 +1,16 @@
 """What Ren is told on each turn: the time, the phase, the candidate's code and words.
 
-The live call (voice.py) adds this block to each new candidate message just
+The live call (call/interview_call.py) adds this block to each new candidate message just
 before it reaches the model. Earlier messages are never edited, so the
 conversation stays append-only and prompt caching keeps working.
 """
 
 from typing import Literal, NamedTuple
 
-from .config import settings
-from .models import InterviewSession, utcnow
+from .. import clock
+from ..config import settings
+from ..models import InterviewSession
+from ..problems import Problem
 from .prompts import PHASE_TARGET_MINUTES, WRAP_UP_RESERVE_MINUTES
 
 # message: the candidate spoke. typed: they typed in the chat. The rest are events.
@@ -71,7 +73,7 @@ def fmt_mmss(seconds: int) -> str:
 
 
 def elapsed_seconds(session: InterviewSession) -> int:
-    return max(0, int((utcnow() - session.started_at).total_seconds()))
+    return max(0, int((clock.utcnow() - session.started_at).total_seconds()))
 
 
 def build_turn_text(
@@ -91,7 +93,7 @@ def build_turn_text(
         return _debrief_turn_text(event, text)
     elapsed = elapsed_seconds(session)
     total = settings.interview_minutes * 60
-    phase_secs = max(0, int((utcnow() - session.phase_started_at).total_seconds()))
+    phase_secs = max(0, int((clock.utcnow() - session.phase_started_at).total_seconds()))
     target = PHASE_TARGET_MINUTES.get(session.phase, 5) * 60
 
     lines = [
@@ -175,3 +177,18 @@ def _debrief_turn_text(event: TurnEvent, text: str) -> str:
     elif event == "debrief_idle":
         lines.append("(The candidate has been quiet for a few minutes. Close the debrief kindly in one sentence.)")
     return "\n".join(lines)
+
+
+def debrief_start_text() -> str:
+    """What Ren is told as the debrief starts (her fixed opening line follows it)."""
+    return build_turn_text(InterviewSession(problem_id="", phase="debrief"), "debrief_start", "", None)
+
+
+def greeting(problem: Problem) -> list[str]:
+    """Ren's opening line, spoken the moment the candidate joins. The short first part
+    gets her voice going in well under a second; the rest is made while it plays."""
+    return [
+        "Hi, I'm Ren.",
+        f"I'll be your interviewer today. The problem, {problem.title}, is on your screen. "
+        "Take a moment to read it, and feel free to ask me anything you'd like to clarify.",
+    ]

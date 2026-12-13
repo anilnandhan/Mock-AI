@@ -1,13 +1,13 @@
 """The debrief: Ren, now the candidate's mentor, talks the interview through with them.
 
 When the interview is over the candidate chooses: talk it through with Ren, or read
-the written report. Either way the assessment (report.py) starts at the goodbye: one
+the written report. Either way the assessment (report/generate.py) starts at the goodbye: one
 review of the whole interview that is both the written report and Ren's private notes,
 so the two always agree.
 
 If they choose to talk, Ren opens with a fixed line at once (no model wait): she takes
 off the interviewer hat and asks how they feel it went. The assessment reaches her as a
-private note, and from there it is a conversation guided by her system prompt (prompts.py):
+private note, and from there it is a conversation guided by her system prompt (interview/prompts.py):
 their own read first, her honest read, the moments that mattered, what they did well,
 and the one thing to practise.
 
@@ -19,10 +19,10 @@ import asyncio
 import json
 import logging
 
-from . import usage
-from .config import settings
-from .prompts import SCORE_MAX
-from .providers.anthropic_provider import get_client
+from .. import usage
+from ..config import settings
+from ..providers.anthropic_provider import get_client
+from ..report.prompts import SCORE_MAX
 
 log = logging.getLogger("app.debrief")
 

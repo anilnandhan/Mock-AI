@@ -9,7 +9,7 @@ from typing import Any
 import groq
 
 from ..config import settings
-from ..prompts import SCORE_MAX
+from ..report.prompts import SCORE_MAX
 from .base import ProviderError
 
 log = logging.getLogger(__name__)

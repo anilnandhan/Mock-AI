@@ -10,11 +10,11 @@ import json
 import logging
 import time
 
-from . import usage
-from .config import settings
-from .problems import Problem
+from .. import usage
+from ..config import settings
+from ..problems import Problem
+from ..providers.anthropic_provider import get_client
 from .prompts import PHASE_TARGET_MINUTES, PHASES, STATE_SCHEMA
-from .providers.anthropic_provider import get_client
 
 log = logging.getLogger("app.tracker")
 

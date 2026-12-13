@@ -14,7 +14,7 @@ from typing import Any
 from sqlmodel import Session, select
 
 from .config import settings
-from .db import engine
+from . import db as database
 from .models import UsageRecord, utcnow
 
 log = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ def record_stt(session_id: str, seconds: float) -> None:
 
 
 def _add(session_id, source, model, cost, input_tokens, cache_write, cache_read, output_tokens, seconds) -> None:
-    with Session(engine) as db:
+    with Session(database.engine) as db:
         row = db.exec(
             select(UsageRecord).where(
                 UsageRecord.session_id == session_id, UsageRecord.source == source, UsageRecord.model == model
@@ -159,7 +159,7 @@ def summary(db: Session, session_id: str) -> dict:
 def log_summary(session_id: str, when: str) -> None:
     """One log line with the session's cost so far."""
     try:
-        with Session(engine) as db:
+        with Session(database.engine) as db:
             s = summary(db, session_id)
     except Exception:  # noqa: BLE001
         log.exception("could not sum usage")

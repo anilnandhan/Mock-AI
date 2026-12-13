@@ -23,7 +23,7 @@ def test_voice_off_when_disabled(monkeypatch):
 
 def test_word_times_spread_over_the_audio():
     """Captions follow Ren's voice: each word gets a start time within the sentence's audio."""
-    from app.voice_timing import estimate_word_times
+    from app.call.voice_timing import estimate_word_times
 
     text = "Okay, so that's O of n squared time and constant space."
     times = estimate_word_times(text, 3.4)
@@ -44,7 +44,7 @@ def test_ren_voice_reports_word_timings(monkeypatch):
     import numpy as np
     from pipecat.frames.frames import TTSAudioRawFrame
 
-    from app import voice_timing
+    from app.call import voice_timing
 
     added = []
 

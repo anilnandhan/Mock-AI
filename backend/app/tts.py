@@ -1,7 +1,7 @@
 """Ren's voice files: Kokoro (open source, free, runs on this machine).
 
 The model files (about 350 MB) are downloaded into backend/models/ the first time
-the server starts. Each live call (voice.py) loads them into its own Kokoro voice.
+the server starts. Each live call (call/services.py) loads them into its own Kokoro voice.
 Until the download finishes, calls are refused with a "voice is loading" message.
 """
 
