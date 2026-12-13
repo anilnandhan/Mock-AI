@@ -198,8 +198,11 @@ backend/
   sim/                 text simulator: whole mocks with a model candidate, checks and rates
   problems/*.json      problem bank (public + private interviewer notes)
 frontend/
-  src/pages/           Home, Interview, Report
+  src/pages/           Home, Interview, Report (pages only put pieces together)
+  src/hooks/useInterviewCall.ts   the live call: join, transcript, code sync, end
+  src/components/interview/       header, problem, editor, overlays, captions, controls
   src/lib/api.ts       API client
+  src/lib/transcript.ts, prefs.ts   transcript helpers, remembered settings
 prototype/voice/       the speech-to-text comparison (bench.py, compare.py)
 ```
 
