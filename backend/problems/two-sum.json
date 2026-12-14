@@ -1,0 +1,114 @@
+{
+  "id": "two-sum",
+  "title": "Two Sum",
+  "topic": "arrays",
+  "difficulty": "easy",
+  "statement": "You are given an array of integers nums and an integer target.\n\nFind two different positions i and j such that nums[i] + nums[j] equals target, and return them as [i, j]. Exactly one such pair exists. The two positions can be returned in either order.",
+  "examples": [
+    {
+      "input": "nums = [5, 8, 2, 4], target = 9",
+      "output": "[0, 3]",
+      "explanation": "nums[0] + nums[3] = 5 + 4 = 9."
+    },
+    {
+      "input": "nums = [2, 6, 2], target = 4",
+      "output": "[0, 2]",
+      "explanation": "The same value can appear twice; the answer uses two different positions."
+    }
+  ],
+  "constraints": [
+    "2 <= nums.length <= 10^4",
+    "-10^9 <= nums[i] <= 10^9",
+    "-10^9 <= target <= 10^9",
+    "Exactly one valid pair exists."
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    vector<int> twoSum(vector<int>& nums, int target) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int[] twoSum(int[] nums, int target) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def twoSum(self, nums: List[int], target: int) -> List[int]:\n        \n"
+  },
+  "reference_solution": "vector<int> twoSum(vector<int>& nums, int target) {\n    unordered_map<int, int> seen;  // value -> position\n    for (int i = 0; i < (int)nums.size(); i++) {\n        int need = target - nums[i];  // fits: at most 2 * 10^9\n        auto it = seen.find(need);\n        if (it != seen.end()) return {it->second, i};\n        seen[nums[i]] = i;\n    }\n    return {};\n}",
+  "optimal_complexity": "O(n) average time (hash map), O(n) extra space",
+  "acceptable_approaches": [
+    "One pass with a hash map from value to position: for each element, look up target minus it among the earlier elements, then store it. O(n) time, O(n) space",
+    "Two passes with a hash map (store everything, then look up, skipping the element's own position). O(n) time, O(n) space",
+    "Sort (value, position) pairs and move two pointers inwards. O(n log n) time, O(n) space: correct, not optimal in time",
+    "Brute force over all pairs in O(n^2) is acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "nums = [3, 3], target = 6",
+      "expected": "[0, 1]",
+      "why": "equal values: in one pass, storing before the lookup overwrites the first 3"
+    },
+    {
+      "input": "nums = [3, 2, 4], target = 6",
+      "expected": "[1, 2]",
+      "why": "only one 3: an element must not pair with itself"
+    },
+    {
+      "input": "nums = [-2, 0, 2], target = 0",
+      "expected": "[0, 2]",
+      "why": "negatives, and a match at position 0, which a truthy check like 'if (map[need])' misses"
+    }
+  ],
+  "clarifying_questions": [
+    "Is there always exactly one answer? (Yes.)",
+    "Can I use the same element twice? (No, two different positions; equal values at different positions are fine.)",
+    "Do I return the positions or the values? (The positions.)",
+    "Does the order of the two positions matter? (No.)",
+    "Can values be negative or zero? (Yes, from -10^9 to 10^9.)",
+    "Is the array sorted? (No.)",
+    "Can the sum overflow? (No: with these limits every sum and difference fits in a 32-bit int.)"
+  ],
+  "hints": [
+    "For each element, which exact value would it need to be paired with?",
+    "Instead of searching the rest of the array for that value, can you remember what you have already seen so the lookup is fast?",
+    "Keep a hash map from value to position. For each element, look up target minus it in the map first, then add the element."
+  ],
+  "follow_ups": [
+    {
+      "question": "Why do you look the value up before adding the current element to the map, and not after?",
+      "difficulty": "same",
+      "probes": "why",
+      "answer": "Looking up first means the map holds only earlier positions, so an element can never be paired with itself (nums = [3, 2, 4], target = 6 would otherwise return [0, 0]). It also handles equal values: for [3, 3], the second 3 finds the first before anything is overwritten. Adding first is wrong even with a check that the found position is not the current one: for [3, 3], the second 3 overwrites the first before the lookup and finds only itself. Storing everything in a first pass and looking up in a second pass does work with that check, because the second pass finds the later position."
+    },
+    {
+      "question": "What if no pair is guaranteed to exist?",
+      "difficulty": "easier",
+      "probes": "edge_case",
+      "answer": "Finish the loop without finding a pair and return an agreed signal, such as an empty array or [-1, -1]. The cost does not change: O(n) time, O(n) space."
+    },
+    {
+      "question": "What if the array is already sorted?",
+      "difficulty": "easier",
+      "probes": "constraint",
+      "answer": "Two pointers, one at each end. If the sum is too small, move the left pointer right; if too large, move the right pointer left; stop when it matches. O(n) time and O(1) extra space. It works because moving a pointer only discards pairs that cannot reach the target: when the sum is too small, the left value is too small with every remaining right value."
+    },
+    {
+      "question": "How would you count all pairs of positions whose values add up to the target?",
+      "difficulty": "same",
+      "probes": "variation",
+      "answer": "Keep a hash map from value to how many times it has appeared so far. For each element, add count[target - x] to the total, then increase count[x]. O(n) time, O(n) space. Example: [1, 1, 1], target 2 has 3 pairs. The total can reach about n^2 / 2, so it needs a 64-bit counter."
+    },
+    {
+      "question": "Now find every distinct set of three values that adds up to the target.",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "Sort the array. For each position i, run two pointers on the part after i looking for target - nums[i]. Skip a value equal to the previous one for i, and after a match move both pointers past equal values, so each set of values is reported once. O(n^2) time, O(1) extra space besides the output (or the sort). A hash set per i also gives O(n^2) but makes avoiding duplicates harder. Example: [-1, 0, 1, 2, -1, -4], target 0 gives [-1, -1, 2] and [-1, 0, 1]."
+    },
+    {
+      "question": "Design a structure where numbers are added one at a time and you are often asked whether any two of them add up to a value. How do you trade off the two operations?",
+      "difficulty": "harder",
+      "probes": "variation",
+      "answer": "Option 1: keep a hash map of value to count. Adding is O(1); a query goes through the distinct values and looks up value - x, needing a count of 2 when both are the same value: O(n). Option 2: keep a set of every pairwise sum. A query is O(1), but adding is O(n) and memory is O(n^2). The right choice depends on whether adds or queries are more frequent."
+    }
+  ],
+  "common_mistakes": [
+    "Storing all values first and then looking up without checking that the found position is not the current one",
+    "In one pass, storing the element before looking up its partner, which overwrites an equal value's position or pairs it with itself",
+    "Checking 'if (map[need])' or a truthy value in Python, which treats position 0 as not found",
+    "Sorting the array and returning positions in the sorted order instead of the original one",
+    "Returning the two values instead of their positions"
+  ]
+}

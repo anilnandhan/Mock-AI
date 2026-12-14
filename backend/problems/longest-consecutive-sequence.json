@@ -1,0 +1,106 @@
+{
+  "id": "longest-consecutive-sequence",
+  "title": "Longest Consecutive Sequence",
+  "topic": "arrays",
+  "difficulty": "medium",
+  "statement": "You are given an unsorted array of integers nums.\n\nReturn the length of the longest run of consecutive integers (such as 4, 5, 6, 7) whose values all appear in nums. The values can appear anywhere in the array, in any order.",
+  "examples": [
+    {
+      "input": "nums = [9, 1, 4, 7, 3, -1, 2]",
+      "output": "4",
+      "explanation": "The values 1, 2, 3 and 4 all appear, so the longest run has length 4."
+    },
+    {
+      "input": "nums = [5, 5, 6]",
+      "output": "2",
+      "explanation": "The run is 5, 6. The repeated 5 does not make it longer."
+    }
+  ],
+  "constraints": [
+    "0 <= nums.length <= 10^5",
+    "-10^9 <= nums[i] <= 10^9"
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int longestConsecutive(vector<int>& nums) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int longestConsecutive(int[] nums) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def longestConsecutive(self, nums: List[int]) -> int:\n        \n"
+  },
+  "reference_solution": "int longestConsecutive(vector<int>& nums) {\n    unordered_set<int> values(nums.begin(), nums.end());\n    int best = 0;\n    for (int x : values) {\n        if (values.count(x - 1)) continue;  // only start counting at the beginning of a run\n        int length = 1;\n        while (values.count(x + length)) length++;\n        best = max(best, length);\n    }\n    return best;\n}",
+  "optimal_complexity": "O(n) average time (hash set), O(n) extra space",
+  "acceptable_approaches": [
+    "Hash set of the values; start counting only from a value whose predecessor is missing, and walk forward. Each value is visited a constant number of times: O(n) time, O(n) space",
+    "Hash map from the ends of runs to their lengths, merging runs as values arrive. O(n) time, O(n) space",
+    "Union-find joining each value with its neighbour value. Close to O(n) time, O(n) space",
+    "Sort, then scan while skipping duplicates. O(n log n) time: correct, not optimal in time",
+    "Walking forward from every value without the start check is O(n^2) in the worst case and acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "[]",
+      "expected": "0",
+      "why": "empty: the answer is 0, not 1"
+    },
+    {
+      "input": "[0, -1, 1, 0]",
+      "expected": "3",
+      "why": "a duplicate, and a run through negatives; a sorted scan must skip the repeated 0"
+    },
+    {
+      "input": "[5, 4, 3, 2, 1]",
+      "expected": "5",
+      "why": "one run listed backwards: walking from every value without the start check is O(n^2)"
+    }
+  ],
+  "clarifying_questions": [
+    "Can the array be empty? (Yes, then the answer is 0.)",
+    "Can there be duplicates? (Yes, and they do not extend a run.)",
+    "Do the values have to be next to each other in the array? (No, only the values matter.)",
+    "Can values be negative? (Yes, from -10^9 to 10^9.)",
+    "Do I return the length or the run itself? (The length.)",
+    "Can I sort the array? (Yes.)"
+  ],
+  "hints": [
+    "Think about one run on its own. Which of its values is the natural place to start counting it, and how would you recognise that value?",
+    "With all values in a hash set, you can walk forward from a value one step at a time. From which values is it worth starting a walk?",
+    "Only start walking from a value x whose predecessor x - 1 is not in the set. Then every value is visited by at most one walk, which keeps the total O(n)."
+  ],
+  "follow_ups": [
+    {
+      "question": "There is a loop inside a loop. Why is it still O(n)?",
+      "difficulty": "same",
+      "probes": "complexity",
+      "answer": "The inner walk only starts at a value whose predecessor is missing, the first value of its run. Each run is walked exactly once, from its start, so across all walks every value is stepped over once. The outer loop is n checks, the walks are n steps in total: O(n) overall. Without the start check, a run listed backwards costs O(n^2)."
+    },
+    {
+      "question": "What if the array is already sorted?",
+      "difficulty": "easier",
+      "probes": "constraint",
+      "answer": "Scan once: if a value equals the previous one, skip it; if it is the previous plus 1, extend the current run; otherwise start a new run of length 1. O(n) time, O(1) extra space."
+    },
+    {
+      "question": "Can you return the run itself, not just its length?",
+      "difficulty": "easier",
+      "probes": "variation",
+      "answer": "Remember the starting value of the best run along with its length; the run is start, start + 1, ..., start + length - 1. Same O(n) time, O(n) space for the set."
+    },
+    {
+      "question": "Values now arrive one at a time. After each one, report the longest run so far.",
+      "difficulty": "harder",
+      "probes": "variation",
+      "answer": "Keep a hash map from values to the length of the run they belong to, kept up to date at the two ends of each run. When a new value x arrives (ignore it if already present), look up the run ending at x - 1 (length L) and the run starting at x + 1 (length R). The merged run has length L + R + 1; store it at x and at its two ends, x - L and x + R, and update the best. O(1) per value on average, O(n) space. Union-find with sizes also works."
+    },
+    {
+      "question": "How would union-find solve this?",
+      "difficulty": "same",
+      "probes": "variation",
+      "answer": "Make each distinct value its own set, and for each value x that has x + 1 present, union them. Track set sizes; the answer is the largest size. Nearly O(n) time with path compression and union by size, O(n) space."
+    }
+  ],
+  "common_mistakes": [
+    "Stopping at sorting, O(n log n), without looking for O(n)",
+    "Walking forward from every value without checking for a predecessor, which is O(n^2)",
+    "Not skipping duplicates in a sorted scan, which breaks or overcounts the run",
+    "Returning 1 for an empty array",
+    "Looking for runs of neighbouring positions in the array instead of runs of values"
+  ]
+}

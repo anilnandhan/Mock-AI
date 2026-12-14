@@ -34,29 +34,19 @@
   ],
   "tricky_cases": [
     {
-      "input": "[7, 6, 4, 3, 1]",
+      "input": "[3, 1]",
       "expected": "0",
-      "why": "prices only fall; must return 0, not a negative number"
-    },
-    {
-      "input": "[5]",
-      "expected": "0",
-      "why": "single day; no trade possible"
+      "why": "prices only fall: return 0, not a negative; a minimum started at 0 returns 3"
     },
     {
       "input": "[2, 4, 1]",
       "expected": "2",
-      "why": "the global minimum comes after the best sell day; buying at the global min is wrong"
+      "why": "the lowest price comes after the best sell day: max minus min gives 3"
     },
     {
-      "input": "[3, 3, 3]",
+      "input": "[5]",
       "expected": "0",
-      "why": "flat prices"
-    },
-    {
-      "input": "[1, 2]",
-      "expected": "1",
-      "why": "smallest profitable case; checks off-by-one in loops"
+      "why": "a single day: no trade"
     }
   ],
   "clarifying_questions": [

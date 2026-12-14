@@ -1,0 +1,110 @@
+{
+  "id": "trapping-rain-water",
+  "title": "Trapping Rain Water",
+  "topic": "arrays",
+  "difficulty": "hard",
+  "statement": "You are given an array height of non-negative integers. Each value is the height of a bar of width 1, and the bars stand next to each other in order.\n\nAfter it rains, water collects in the dips between bars. Return the total amount of water held.",
+  "examples": [
+    {
+      "input": "height = [3, 0, 2, 0, 4]",
+      "output": "7",
+      "explanation": "Over each position the water rises to the lower of the tallest bar on its left and the tallest bar on its right, here 3: that holds 3 + 1 + 3 = 7."
+    },
+    {
+      "input": "height = [4, 2, 3]",
+      "output": "1",
+      "explanation": "Only position 1 holds water: up to height 3, so 1 unit."
+    }
+  ],
+  "constraints": [
+    "1 <= height.length <= 2 * 10^4",
+    "0 <= height[i] <= 10^4"
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int trap(vector<int>& height) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int trap(int[] height) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def trap(self, height: List[int]) -> int:\n        \n"
+  },
+  "reference_solution": "int trap(vector<int>& height) {\n    int left = 0, right = height.size() - 1;\n    int leftMax = 0, rightMax = 0, water = 0;\n    while (left < right) {\n        if (height[left] < height[right]) {\n            // the right side has a bar at least this tall, so the left max decides\n            leftMax = max(leftMax, height[left]);\n            water += leftMax - height[left];\n            left++;\n        } else {\n            rightMax = max(rightMax, height[right]);\n            water += rightMax - height[right];\n            right--;\n        }\n    }\n    return water;\n}",
+  "optimal_complexity": "O(n) time, O(1) extra space",
+  "acceptable_approaches": [
+    "Two pointers from both ends, keeping the tallest bar seen on each side and moving the side with the lower bar. O(n) time, O(1) space",
+    "Arrays of the tallest bar to the left and to the right of each position; water at i is min(leftMax, rightMax) - height[i]. O(n) time, O(n) space: correct, not optimal in space",
+    "A stack of positions with decreasing heights, adding water layer by layer when a taller bar arrives. O(n) time, O(n) space: correct, not optimal in space",
+    "For every position, scan left and right for the tallest bars. O(n^2) time is acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "[1, 2, 3]",
+      "expected": "0",
+      "why": "only rising: nothing holds water"
+    },
+    {
+      "input": "[0, 3, 0, 1]",
+      "expected": "1",
+      "why": "the lower wall decides (1, not 3), and the edges hold nothing"
+    },
+    {
+      "input": "[4, 1, 4, 1, 4]",
+      "expected": "6",
+      "why": "two separate pools"
+    }
+  ],
+  "clarifying_questions": [
+    "Are all bars of width 1? (Yes.)",
+    "Can heights be zero? (Yes.)",
+    "Does water spill off the two ends? (Yes, nothing holds it beyond the first and last bar.)",
+    "Can the total overflow? (No, with these limits it fits in a 32-bit integer.)",
+    "How small can the array be? (At least one bar.)"
+  ],
+  "hints": [
+    "Think about one position at a time. What decides how high the water stands above it?",
+    "Water above position i rises to the lower of the tallest bar on its left and the tallest bar on its right. Can you compute those for every position without scanning each time?",
+    "Use two pointers from both ends with the tallest bar seen on each side. Move the side whose current bar is lower: its water is decided by its own side's tallest bar, because the other side already has a bar at least that tall."
+  ],
+  "follow_ups": [
+    {
+      "question": "Why is it safe to move the pointer on the side with the lower bar?",
+      "difficulty": "same",
+      "probes": "why",
+      "answer": "Say height[left] < height[right]. The water at left is the smaller of the tallest bar on its left, which is leftMax, and the tallest bar on its right. Every time the left pointer moved, its bar was lower than the bar at the right pointer, so leftMax is lower than some bar still on the right side. The tallest bar on the right is therefore at least leftMax, so leftMax alone decides the water at left, and it can be settled now."
+    },
+    {
+      "question": "Can you get from O(n) extra space down to O(1)?",
+      "difficulty": "same",
+      "probes": "complexity",
+      "answer": "The left and right maximum arrays are only needed as the smaller of the two at each position. Two pointers with one running maximum per side give exactly that in one pass, settling the side with the lower bar each step. O(n) time, O(1) space."
+    },
+    {
+      "question": "Can you solve it with a stack instead?",
+      "difficulty": "same",
+      "probes": "variation",
+      "answer": "Keep a stack of positions with decreasing heights. When a bar taller than the top arrives, pop the top as the bottom of a pool; the new top is the left wall and the current bar the right wall. Add (min(left wall, right wall) - bottom height) * (distance between the walls - 1), and repeat while the current bar is taller. This fills water in horizontal layers. O(n) time, O(n) space."
+    },
+    {
+      "question": "Can you return how much water stands over each position?",
+      "difficulty": "easier",
+      "probes": "variation",
+      "answer": "Yes: the two-pointer approach settles one position per step, so write leftMax - height[left] or rightMax - height[right] into an output array at the position it settles. Same O(n) time, O(n) for the output."
+    },
+    {
+      "question": "Now the bars form a 2D grid of heights. How much water does it hold?",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "Water can escape in four directions, so a cell's level depends on the lowest wall around its whole region. Put every border cell into a min-heap and mark it visited. Repeatedly pop the lowest cell; for each unvisited neighbour, add max(0, popped level - neighbour height) water and push the neighbour with level max(popped level, neighbour height). O(rows * columns * log(rows * columns)) time, O(rows * columns) space. The 1D two-pointer idea is the same rule: always settle from the lowest boundary."
+    },
+    {
+      "question": "A related one: choose two bars to hold the most water between them, ignoring the bars in between. How?",
+      "difficulty": "easier",
+      "probes": "variation",
+      "answer": "Two pointers at the ends; the area is min(height[left], height[right]) * (right - left). Move the pointer at the lower bar, since keeping it can only give a smaller width with the same limiting height. O(n) time, O(1) space. Different from trapping: here only two bars matter, and the bars in between are ignored."
+    }
+  ],
+  "common_mistakes": [
+    "Using the taller wall instead of the lower one for the water level",
+    "Adding water at the first and last bars, which cannot hold any",
+    "Updating the running maximum after adding water instead of before, which can add a negative amount",
+    "Moving the pointer on the taller side, which settles a position before its limiting wall is known",
+    "Scanning left and right for every position, which is O(n^2)"
+  ]
+}

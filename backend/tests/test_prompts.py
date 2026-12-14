@@ -64,9 +64,8 @@ def test_hints_count_in_every_phase_including_follow_ups():
 def test_no_problem_specific_examples_in_the_instructions():
     """Examples in the instructions are generic: none comes from one problem and reaches the others."""
     text = _instructions(_ren()).lower() + phase_guide("follow_up").lower() + debrief_guide().lower()
-    for p in all_problems().values():
-        for word in re.findall(r"[a-z]{6,}", p.title.lower()):
-            assert word not in text, f"{word!r} from {p.title} is in the generic instructions"
+    for p in all_problems().values():  # titles, not their words: "missing" or "product" are ordinary words
+        assert p.title.lower() not in text, f"{p.title!r} is named in the generic instructions"
     for word in ("trades", "stock", "profit"):
         assert word not in text
 

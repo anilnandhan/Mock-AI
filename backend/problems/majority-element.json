@@ -42,29 +42,14 @@
       "why": "a single element is the majority"
     },
     {
-      "input": "[2, 1, 2, 1, 2, 1, 2]",
-      "expected": "2",
-      "why": "alternating values: the voting counter drops to 0 repeatedly, and the candidate must be reset correctly"
-    },
-    {
       "input": "[1, 2, 1, 2, 2]",
       "expected": "2",
-      "why": "the candidate changes mid-array; the first value is not the answer"
+      "why": "the counter drops to 0 twice and the candidate changes; the first value is not the answer"
     },
     {
-      "input": "[-1, -1, 2]",
-      "expected": "-1",
-      "why": "negative values: bit counting must handle the sign bit"
-    },
-    {
-      "input": "[1000000000, -1000000000, 1000000000]",
-      "expected": "1000000000",
-      "why": "extreme values: any trick based on sums overflows a 32-bit int"
-    },
-    {
-      "input": "[4, 5, 5]",
-      "expected": "5",
-      "why": "the majority only appears at the end"
+      "input": "[-1000000000, -1000000000, 1000000000]",
+      "expected": "-1000000000",
+      "why": "negatives at the extremes: bit counting must handle the sign bit, and sum tricks overflow"
     }
   ],
   "clarifying_questions": [

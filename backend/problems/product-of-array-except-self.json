@@ -1,0 +1,112 @@
+{
+  "id": "product-of-array-except-self",
+  "title": "Product of Array Except Self",
+  "topic": "arrays",
+  "difficulty": "medium",
+  "statement": "You are given an array of integers nums.\n\nReturn an array answer of the same length, where answer[i] is the product of every element of nums except nums[i].\n\nDo not use division.",
+  "examples": [
+    {
+      "input": "nums = [2, 3, 4, 5]",
+      "output": "[60, 40, 30, 24]",
+      "explanation": "For position 0: 3 * 4 * 5 = 60. For position 3: 2 * 3 * 4 = 24."
+    },
+    {
+      "input": "nums = [3, 0, -2]",
+      "output": "[0, -6, 0]",
+      "explanation": "Only position 1 leaves out the 0, so it is the only non-zero product: 3 * -2 = -6."
+    }
+  ],
+  "constraints": [
+    "2 <= nums.length <= 10^5",
+    "-30 <= nums[i] <= 30",
+    "The product of any prefix or suffix of nums fits in a 32-bit integer."
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    vector<int> productExceptSelf(vector<int>& nums) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int[] productExceptSelf(int[] nums) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def productExceptSelf(self, nums: List[int]) -> List[int]:\n        \n"
+  },
+  "reference_solution": "vector<int> productExceptSelf(vector<int>& nums) {\n    int n = nums.size();\n    vector<int> answer(n, 1);\n    for (int i = 1; i < n; i++)            // answer[i] = product of everything left of i\n        answer[i] = answer[i - 1] * nums[i - 1];\n    int right = 1;                         // product of everything right of i\n    for (int i = n - 1; i >= 0; i--) {\n        answer[i] *= right;\n        right *= nums[i];\n    }\n    return answer;\n}",
+  "optimal_complexity": "O(n) time, O(1) extra space (the output array does not count)",
+  "acceptable_approaches": [
+    "Prefix products stored in the output array, then one pass from the right with a running suffix product. O(n) time, O(1) extra space",
+    "Separate prefix and suffix product arrays, multiplied together. O(n) time, O(n) extra space: correct, not optimal in space",
+    "Dividing the total product by each element is not allowed by the statement: if proposed, ask for a way without division (with zeros counted, it is the follow-up on division)",
+    "Brute force multiplying all other elements for each position in O(n^2) is acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "[0, 4, 5]",
+      "expected": "[20, 0, 0]",
+      "why": "one zero, at the start: only its position is non-zero; naive division fails"
+    },
+    {
+      "input": "[0, 3, 0]",
+      "expected": "[0, 0, 0]",
+      "why": "two zeros: every product is 0"
+    },
+    {
+      "input": "[-1, 2, -3]",
+      "expected": "[-6, 3, -2]",
+      "why": "negatives: signs must come out right"
+    }
+  ],
+  "clarifying_questions": [
+    "Can I use division? (No.)",
+    "Can the array contain zeros? (Yes, even more than one.)",
+    "Can values be negative? (Yes, from -30 to 30.)",
+    "Can the products overflow? (No, every prefix and suffix product fits in a 32-bit integer.)",
+    "Does the output array count as extra space? (No.)",
+    "How small can the array be? (At least two elements.)"
+  ],
+  "hints": [
+    "The product of everything except nums[i] splits into two parts. What are they?",
+    "It is the product of everything to the left of i times the product of everything to the right of i. Can you compute all the left products in one pass?",
+    "Fill the output with left products in a pass from the left, then go from the right keeping a running product of the elements to the right, and multiply it in."
+  ],
+  "follow_ups": [
+    {
+      "question": "Why does multiplying the left product by the right product give the right answer, even with zeros?",
+      "difficulty": "same",
+      "probes": "why",
+      "answer": "Every element except nums[i] is either to the left of i or to the right of it, and each is counted exactly once, so the left product times the right product is exactly the product of all the others. No division is involved, so a zero needs no special case: it simply makes every product that contains it 0."
+    },
+    {
+      "question": "Can you do it with only O(1) extra space besides the output?",
+      "difficulty": "same",
+      "probes": "complexity",
+      "answer": "Write the left products straight into the output array. Then go from the right with one variable holding the product of the elements to the right, multiplying it into each output position and then multiplying in nums[i]. O(n) time, O(1) extra space."
+    },
+    {
+      "question": "Suppose division is allowed. How would you do it, and what goes wrong?",
+      "difficulty": "easier",
+      "probes": "constraint",
+      "answer": "Compute the product of the non-zero elements and count the zeros. With no zeros, answer[i] is the total divided by nums[i]. With exactly one zero, only the zero's position gets the product of the non-zero elements, and every other position is 0. With two or more zeros, every answer is 0. Dividing the full product naively fails as soon as there is a zero (division by zero, or a total of 0). O(n) time, O(1) space."
+    },
+    {
+      "question": "What if the products can be huge, and the answers are wanted modulo a number?",
+      "difficulty": "same",
+      "probes": "edge_case",
+      "answer": "Take the modulo after every multiplication in both passes, with 64-bit intermediates so one multiplication cannot overflow. The left and right approach still works unchanged. Division does not: you cannot divide under a modulo in general (and even with a prime modulus, an element that is a multiple of it has no inverse), which is another reason to avoid division."
+    },
+    {
+      "question": "Now answer many queries: the product of the whole array except the elements from position l to position r.",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "Precompute prefix products (prefix[i] = product of the first i elements) and suffix products (suffix[i] = product from i to the end, with suffix[n] = 1). Each query is prefix[l] * suffix[r + 1]. O(n) to build, O(1) per query, O(n) space. Leaving out a single position i is the query l = r = i."
+    },
+    {
+      "question": "How would you do the same for a grid: every cell gets the product of all other cells?",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "Read the grid in row order as one long array and apply the same left and right passes, writing each result back to its cell. O(rows * columns) time, O(1) extra space besides the output. Products of a large grid get huge, so this version is usually asked modulo a number, with the modulo taken at every step."
+    }
+  ],
+  "common_mistakes": [
+    "Using division, which the statement forbids and which fails when the array contains a zero",
+    "Including nums[i] itself in its own left or right product (an off-by-one in the first pass)",
+    "Not starting the left and right products at 1",
+    "Using separate prefix and suffix arrays and not seeing that the output array can hold one of them",
+    "Multiplying nums[i] into the running right product before using it for position i"
+  ]
+}

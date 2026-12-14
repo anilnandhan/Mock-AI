@@ -1,0 +1,113 @@
+{
+  "id": "first-missing-positive",
+  "title": "First Missing Positive",
+  "topic": "arrays",
+  "difficulty": "hard",
+  "statement": "You are given an unsorted array of integers nums.\n\nReturn the smallest positive integer (1, 2, 3, ...) that does not appear in nums.\n\nYou may modify nums.",
+  "examples": [
+    {
+      "input": "nums = [2, -5, 1, 7]",
+      "output": "3",
+      "explanation": "1 and 2 appear, 3 does not."
+    },
+    {
+      "input": "nums = [5, 6, 8]",
+      "output": "1",
+      "explanation": "1 does not appear, so it is the answer."
+    }
+  ],
+  "constraints": [
+    "1 <= nums.length <= 10^5",
+    "-2^31 <= nums[i] <= 2^31 - 1"
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int firstMissingPositive(vector<int>& nums) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int firstMissingPositive(int[] nums) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def firstMissingPositive(self, nums: List[int]) -> int:\n        \n"
+  },
+  "reference_solution": "int firstMissingPositive(vector<int>& nums) {\n    int n = nums.size();\n    for (int i = 0; i < n; i++) {\n        // put each value v in 1..n at position v - 1\n        while (nums[i] > 0 && nums[i] <= n && nums[nums[i] - 1] != nums[i])\n            swap(nums[i], nums[nums[i] - 1]);\n    }\n    for (int i = 0; i < n; i++)\n        if (nums[i] != i + 1) return i + 1;\n    return n + 1;\n}",
+  "optimal_complexity": "O(n) time, O(1) extra space (modifying the input)",
+  "acceptable_approaches": [
+    "Place each value v in 1..n at position v - 1 by swapping, then return the first position i that does not hold i + 1, or n + 1. O(n) time, O(1) space",
+    "Replace values outside 1..n with n + 1, mark that v is present by making position v - 1 negative, then return the first position that is still positive. O(n) time, O(1) space",
+    "A hash set of the values, then check 1, 2, 3, ... O(n) time but O(n) space: correct, not optimal in space",
+    "A boolean array of size n + 1 marking which of 1..n appear. O(n) time, O(n) space: correct, not optimal in space",
+    "Sort, then scan for the first gap. O(n log n) time: correct, not optimal in time",
+    "Checking each candidate 1, 2, 3, ... with a full scan in O(n^2) is acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "[1, 2, 3]",
+      "expected": "4",
+      "why": "all of 1..n present: the answer is n + 1"
+    },
+    {
+      "input": "[1, 1]",
+      "expected": "2",
+      "why": "a duplicate: swapping without checking the target loops forever"
+    },
+    {
+      "input": "[0, -2147483648, 2147483647]",
+      "expected": "1",
+      "why": "zero, the smallest int (value - 1 overflows) and a huge value: none is in 1..n"
+    }
+  ],
+  "clarifying_questions": [
+    "Can values be zero or negative? (Yes; they never count, since only positive integers matter.)",
+    "Can there be duplicates? (Yes.)",
+    "Can I modify the array? (Yes.)",
+    "What if 1 to n are all present? (Then the answer is n + 1.)",
+    "Is the array sorted? (No.)"
+  ],
+  "hints": [
+    "With n elements, what is the largest the answer can possibly be?",
+    "The answer is always between 1 and n + 1, so only values from 1 to n matter. Can the array itself record which of them are present?",
+    "Put each value v in 1..n at position v - 1 by swapping until each position holds its own value or an unusable one. Then the first position i that does not hold i + 1 gives the answer i + 1."
+  ],
+  "follow_ups": [
+    {
+      "question": "Why is the answer always between 1 and n + 1?",
+      "difficulty": "same",
+      "probes": "why",
+      "answer": "The array has n slots, so it can hold at most n of the n + 1 values 1, 2, ..., n + 1. At least one of them is missing, and the smallest missing positive is at most that one. So values above n and values below 1 never change the answer."
+    },
+    {
+      "question": "There is a while loop inside the for loop. Why is it still O(n)?",
+      "difficulty": "same",
+      "probes": "complexity",
+      "answer": "Each swap puts one value at its correct position v - 1, where it stays: later swaps never move a value that is already in place, because the loop stops when the target already holds that value. There are at most n positions to fill, so there are at most n swaps in total across the whole loop, plus n outer steps: O(n)."
+    },
+    {
+      "question": "What if you are not allowed to modify the array?",
+      "difficulty": "same",
+      "probes": "constraint",
+      "answer": "Then O(1) extra space is no longer reachable in O(n) time. Use a boolean array (or a bitset) of size n + 1 marking which of 1..n appear, then take the first unmarked: O(n) time and O(n) space, only n bits with a bitset. With O(1) space you are back to checking each candidate with a scan, O(n^2), or sorting a copy, which itself needs space."
+    },
+    {
+      "question": "Can you solve it by marking with signs instead of swapping?",
+      "difficulty": "same",
+      "probes": "variation",
+      "answer": "First replace every value outside 1..n with n + 1. Then for each value, take v = abs(value); if v is in 1..n, make position v - 1 negative (if it is not already). Finally, the first position that is still positive gives the answer i + 1, or n + 1 if all are negative. O(n) time, O(1) space. Replacing the values first matters: it removes zeros and negative values, which would confuse the signs, and avoids negating the smallest int."
+    },
+    {
+      "question": "Now the array holds every number from 0 to n except one. Find the missing one.",
+      "difficulty": "easier",
+      "probes": "variation",
+      "answer": "Subtract the array's sum from n * (n + 1) / 2, using a 64-bit sum to avoid overflow, or XOR all of 0..n with all the elements; the result is the missing number. O(n) time, O(1) space."
+    },
+    {
+      "question": "Return the k smallest missing positive integers instead of just the first.",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "After the same placement pass, scan positions 0..n - 1 and collect i + 1 for each position that does not hold it, until you have k. If you run out, continue with n + 1, n + 2, ..., but skip any that appear in the array: values above n are never placed, so they can still be present (for [3, -2] and k = 3 the answer is 1, 2, 4). Put the values above n into a hash set first, then O(n + k) time and O(n) extra space in the worst case."
+    }
+  ],
+  "common_mistakes": [
+    "Swapping duplicates forever because the loop checks nums[i] != i + 1 instead of whether the target already holds the value",
+    "Using a value as a position before checking it is in 1..n, which goes out of bounds",
+    "Forgetting that the answer can be n + 1",
+    "Stopping at a hash set or sorting without looking for O(n) time and O(1) extra space",
+    "Advancing i after one swap, which leaves the newly swapped-in value unplaced",
+    "In sign marking, not removing zeros and negative values first"
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "id": "maximum-subarray",
+  "title": "Maximum Subarray",
+  "topic": "arrays",
+  "difficulty": "medium",
+  "statement": "You are given an array of integers nums.\n\nA subarray is a run of one or more consecutive elements. Return the largest sum that any subarray of nums can have.",
+  "examples": [
+    {
+      "input": "nums = [3, -4, 5, -1, 2, -6]",
+      "output": "6",
+      "explanation": "The subarray [5, -1, 2] sums to 6, and no subarray sums to more."
+    },
+    {
+      "input": "nums = [-7, -2, -9]",
+      "output": "-2",
+      "explanation": "Every element is negative, so the best subarray is the single largest element."
+    }
+  ],
+  "constraints": [
+    "1 <= nums.length <= 10^5",
+    "-10^4 <= nums[i] <= 10^4"
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int maxSubArray(vector<int>& nums) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int maxSubArray(int[] nums) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def maxSubArray(self, nums: List[int]) -> int:\n        \n"
+  },
+  "reference_solution": "int maxSubArray(vector<int>& nums) {\n    int best = nums[0], current = 0;\n    for (int x : nums) {\n        current = max(x, current + x);  // extend the run ending here, or start a new one\n        best = max(best, current);\n    }\n    return best;\n}",
+  "optimal_complexity": "O(n) time, O(1) extra space",
+  "acceptable_approaches": [
+    "Kadane's approach: the best sum of a subarray ending at each position is either the element alone or the element added to the best sum ending just before it. O(n) time, O(1) space",
+    "Prefix sums: the best subarray ending at i is the prefix sum at i minus the smallest prefix sum before it. O(n) time, O(1) space",
+    "Divide and conquer: the best subarray is in the left half, the right half, or crosses the middle. O(n log n) time, O(log n) space: correct, not optimal in time",
+    "Brute force over every start, extending the end with a running sum, in O(n^2) is acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "[-3, -1, -2]",
+      "expected": "-1",
+      "why": "all negative: starting the best sum at 0 returns 0"
+    },
+    {
+      "input": "[5, -9, 6]",
+      "expected": "6",
+      "why": "a negative running sum must be dropped"
+    },
+    {
+      "input": "[2, -1, 2]",
+      "expected": "3",
+      "why": "a dip worth keeping: resetting at every negative element gives 2"
+    }
+  ],
+  "clarifying_questions": [
+    "Must the subarray be non-empty? (Yes, at least one element.)",
+    "Can the elements be negative? (Yes, and they can all be negative.)",
+    "Do I return the sum or the subarray? (The sum.)",
+    "Does subarray mean consecutive elements? (Yes.)",
+    "How large can the sum get? (At most 10^5 * 10^4 = 10^9 in size, so it fits in a 32-bit int.)"
+  ],
+  "hints": [
+    "Think about the best subarray that ends exactly at position i. How does it relate to the best one that ends at i - 1?",
+    "When the sum of the run you are carrying becomes negative, does it ever help the elements that come after it?",
+    "Keep the best sum of a subarray ending at the current position: it is the larger of the element alone and the element plus the previous best ending sum. Track the overall best as you go."
+  ],
+  "follow_ups": [
+    {
+      "question": "Why is it safe to throw away the running sum as soon as it would make things worse?",
+      "difficulty": "same",
+      "probes": "why",
+      "answer": "If the best sum ending at i - 1 is negative, any subarray that ends at i and includes it is beaten by the same subarray without that prefix, so the best subarray ending at i either starts at i or extends the best one ending at i - 1. Every subarray ends somewhere, and the overall best is the maximum of these ending sums, so nothing is missed. A plain argument is enough; a formal proof is not needed."
+    },
+    {
+      "question": "What if an empty subarray is allowed, with sum 0?",
+      "difficulty": "easier",
+      "probes": "edge_case",
+      "answer": "Return the larger of 0 and the usual answer, or start the best sum at 0 instead of nums[0]. Nothing else changes: O(n) time, O(1) space."
+    },
+    {
+      "question": "Can you also return where the best subarray starts and ends?",
+      "difficulty": "easier",
+      "probes": "variation",
+      "answer": "Track the start of the current run: when the run restarts at i, set start = i. When the current sum beats the best, record best_start = start and best_end = i. Same O(n) time and O(1) space. For [3, -4, 5, -1, 2, -6] that gives positions 2 to 4."
+    },
+    {
+      "question": "What if the array is circular, so a subarray may wrap from the end back to the start?",
+      "difficulty": "harder",
+      "probes": "variation",
+      "answer": "A wrapping subarray is the whole array minus a non-wrapping middle part, so its best sum is the total minus the smallest subarray sum. Run the maximum and the minimum versions together in one pass, and return the larger of the normal maximum and total minus minimum. Exception: if every element is negative, total minus minimum means an empty subarray, so return the normal maximum. O(n) time, O(1) space. Example: [5, -3, 5] gives 10 by wrapping."
+    },
+    {
+      "question": "Now find the largest product of a subarray instead of the largest sum.",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "A negative element turns the smallest product into the largest, so keep both the largest and the smallest product of a subarray ending at each position. For each x: the new largest is the maximum of x, x times the old largest, and x times the old smallest; the new smallest is the matching minimum. A zero resets both to 0, which the same formula handles. O(n) time, O(1) space. Example: [2, 3, -2, 4] gives 6, and [-2, 3, -4] gives 24."
+    },
+    {
+      "question": "How would you find the rectangle with the largest sum in a 2D grid of numbers?",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "Fix a top row and a bottom row; add up each column between them to get one array, and run the 1D approach on it. Extend the bottom row one at a time so the column sums update in O(columns). O(rows^2 * columns) time, O(columns) space; fix the smaller dimension as the pair. Brute force over all rectangles with 2D prefix sums is O(rows^2 * columns^2)."
+    }
+  ],
+  "common_mistakes": [
+    "Starting the best sum at 0, which returns 0 when every element is negative",
+    "Resetting the running sum to 0 at every negative element instead of only when the sum itself goes negative",
+    "Updating the best sum before updating the running sum, so the last element is never counted",
+    "Confusing subarray with subsequence and adding up all the positive elements",
+    "Returning the subarray or its positions when only the sum was asked for"
+  ]
+}

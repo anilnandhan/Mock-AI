@@ -57,7 +57,7 @@ def _notes_text(problem: Problem) -> str:
         "Acceptable approaches: " + "; ".join(problem.acceptable_approaches),
         "Tricky inputs:",
         *[f"- {c.input} -> {c.expected} ({c.why})" for c in problem.tricky_cases],
-        "Clarifying questions a strong candidate asks: " + " / ".join(problem.clarifying_questions),
+        "Clarifying questions a strong candidate might ask (examples, not a checklist): " + " / ".join(problem.clarifying_questions),
         "Hint ladder for the main problem (how much each level may reveal):",
         f"- level 1 (what to think about): {problem.hints[0]}",
         f"- level 2 (the direction): {problem.hints[1]}",
@@ -142,8 +142,9 @@ PHASE_GUIDE = {
         "screen, and invite clarifying questions. If they ask, summarise the problem in one or two sentences."
     ),
     "clarify": (
-        "Answer their questions accurately and briefly from the problem statement. Do not volunteer edge cases they "
-        "did not ask about. Jumping straight to solving is fine; note it."
+        "Answer any question accurately and briefly from the statement and constraints. When they do not settle it, "
+        "choose a sensible answer that fits the problem, say it plainly, and keep to it for the rest of the "
+        "interview. Do not volunteer edge cases they did not ask about. Jumping straight to solving is fine; note it."
     ),
     "approach": (
         "Get their approach and its time and space complexity from them before they code, and compare the complexity "

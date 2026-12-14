@@ -1,0 +1,111 @@
+{
+  "id": "subarray-sum-equals-k",
+  "title": "Subarray Sum Equals K",
+  "topic": "arrays",
+  "difficulty": "medium",
+  "statement": "You are given an array of integers nums and an integer k.\n\nA subarray is a run of one or more consecutive elements. Return how many subarrays of nums have a sum equal to k.",
+  "examples": [
+    {
+      "input": "nums = [1, 2, 3, -2, 2], k = 3",
+      "output": "4",
+      "explanation": "The subarrays [1, 2], [3], [2, 3, -2] and [3, -2, 2] each sum to 3."
+    },
+    {
+      "input": "nums = [2, 2, 2], k = 4",
+      "output": "2",
+      "explanation": "The first two elements, and the last two."
+    }
+  ],
+  "constraints": [
+    "1 <= nums.length <= 2 * 10^4",
+    "-1000 <= nums[i] <= 1000",
+    "-10^7 <= k <= 10^7"
+  ],
+  "starter_code": {
+    "cpp": "#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int subarraySum(vector<int>& nums, int k) {\n        \n    }\n};\n",
+    "java": "class Solution {\n    public int subarraySum(int[] nums, int k) {\n        \n    }\n}\n",
+    "python": "from typing import List\n\n\nclass Solution:\n    def subarraySum(self, nums: List[int], k: int) -> int:\n        \n"
+  },
+  "reference_solution": "int subarraySum(vector<int>& nums, int k) {\n    unordered_map<int, int> seen{{0, 1}};  // prefix sum -> how many times it has occurred\n    int sum = 0, total = 0;\n    for (int x : nums) {\n        sum += x;\n        auto it = seen.find(sum - k);\n        if (it != seen.end()) total += it->second;\n        seen[sum]++;\n    }\n    return total;\n}",
+  "optimal_complexity": "O(n) average time (hash map), O(n) extra space",
+  "acceptable_approaches": [
+    "Prefix sums with a hash map of how often each prefix sum has occurred: a subarray ending here sums to k when an earlier prefix sum equals the current one minus k. O(n) time, O(n) space",
+    "For every start, extend the end with a running sum. O(n^2) time, O(1) space: correct, not optimal in time",
+    "A sliding window or two pointers is wrong here, because values can be negative, so a growing window can shrink in sum",
+    "Brute force adding up every subarray from scratch in O(n^3) is acceptable only as a starting point"
+  ],
+  "tricky_cases": [
+    {
+      "input": "nums = [0, 0, 0], k = 0",
+      "expected": "6",
+      "why": "repeated prefix sums must be counted, and the lookup must come before recording the current sum"
+    },
+    {
+      "input": "nums = [3, -1, 1, 2], k = 2",
+      "expected": "3",
+      "why": "negatives: a sliding window misses [3, -1]"
+    },
+    {
+      "input": "nums = [5], k = 5",
+      "expected": "1",
+      "why": "a subarray from position 0 needs prefix sum 0 counted once at the start"
+    }
+  ],
+  "clarifying_questions": [
+    "Can values be negative? (Yes, from -1000 to 1000.)",
+    "Can k be zero or negative? (Yes.)",
+    "Do I count subarrays or return them? (Count them.)",
+    "Are two equal subarrays at different positions counted separately? (Yes, each position counts.)",
+    "Does subarray mean consecutive elements? (Yes, and at least one.)"
+  ],
+  "hints": [
+    "How can you get the sum of any subarray quickly from sums you compute once?",
+    "The sum from position i to j is the prefix sum up to j minus the prefix sum before i. For a fixed end, which earlier prefix sum are you looking for?",
+    "Go through the array keeping the running sum, and a hash map of how many times each prefix sum has occurred, starting with 0 seen once. At each position add the count of (running sum - k), then record the running sum."
+  ],
+  "follow_ups": [
+    {
+      "question": "Why does the map start with prefix sum 0 counted once?",
+      "difficulty": "same",
+      "probes": "why",
+      "answer": "It stands for the empty prefix before the first element. A subarray that starts at position 0 and sums to k has running sum exactly k, so it needs an earlier prefix sum of 0 to be counted. Without it, [5] with k = 5 returns 0 instead of 1."
+    },
+    {
+      "question": "Why does a sliding window not work here?",
+      "difficulty": "same",
+      "probes": "why",
+      "answer": "A sliding window relies on the sum only going up as the window grows and down as it shrinks, so you know which end to move. Negative values break that: in [3, -1, 1, 2] with k = 2, a window that drops the 3 once its sum passes 2 can no longer form [3, -1]. With negatives you cannot tell which end to move."
+    },
+    {
+      "question": "What if all values are positive?",
+      "difficulty": "easier",
+      "probes": "constraint",
+      "answer": "Then a sliding window works: grow the right end, and while the sum is more than k, move the left end in; count when the sum equals k. Each pointer moves at most n times: O(n) time, O(1) space. With zeros allowed it needs more care, because several windows with the same sum share an end."
+    },
+    {
+      "question": "Now return the length of the longest subarray whose sum is k.",
+      "difficulty": "same",
+      "probes": "variation",
+      "answer": "Store the first position where each prefix sum occurs (prefix sum 0 at position -1), and never overwrite it. At each position i, if (running sum - k) is in the map, a subarray of length i minus that position sums to k. O(n) time, O(n) space."
+    },
+    {
+      "question": "How would you count the subarrays whose sum is divisible by k?",
+      "difficulty": "harder",
+      "probes": "variation",
+      "answer": "Two prefix sums with the same remainder mod k bound a subarray whose sum is divisible by k. Count remainders instead of sums, starting with remainder 0 seen once, and add the count of the current remainder at each step. Negative sums need care: in C++ and Java use ((sum % k) + k) % k so the remainder is never negative. O(n) time, O(k) or O(n) space."
+    },
+    {
+      "question": "How would you count the rectangles in a grid whose sum is the target?",
+      "difficulty": "harder",
+      "probes": "generalise",
+      "answer": "Fix a top row and a bottom row, add up each column between them into one array, and count its subarrays with sum equal to the target using the same prefix-sum map. Extend the bottom row one at a time so the column sums update cheaply. O(rows^2 * columns) time, O(columns) space; fix the smaller dimension as the pair."
+    }
+  ],
+  "common_mistakes": [
+    "Using a sliding window, which fails with negative values",
+    "Forgetting to start the map with prefix sum 0 seen once, which misses subarrays that start at position 0",
+    "Recording whether a prefix sum was seen instead of how many times, which undercounts when sums repeat",
+    "Adding the current prefix sum to the map before looking up (sum - k), which counts an empty subarray when k is 0",
+    "Returning true or false, or the subarray, instead of a count"
+  ]
+}
