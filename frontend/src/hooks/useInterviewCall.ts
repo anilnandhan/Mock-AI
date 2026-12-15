@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { navigate } from '../App'
 import { api, callEndpoint, callProblem, type CallState, type SessionData } from '../lib/api'
 import { dlog, setDebugSession } from '../lib/debug'
-import { REPORTS_ENABLED } from '../lib/features'
 import { spokenSoFar, upsertLast, type ChatMessage } from '../lib/transcript'
 
 /**
@@ -156,7 +155,7 @@ export function useInterviewCall(sessionId: string) {
       setChoosing(false)
       setMode('ended')
       void client.current?.disconnect()
-      if (toReport.current && REPORTS_ENABLED) navigate(`/report/${sessionId}`)
+      if (toReport.current) navigate(`/report/${sessionId}`)
     }
   }, [sessionId])
 

@@ -43,7 +43,7 @@ def run_metrics(out: Path) -> dict:
     return {
         "scenario": out.name.split("-", 2)[-1],
         "dir": out.name,
-        "verdict": report and report.get("verdict"),
+        "score": report and report.get("score"),
         "replies": len(ren),
         "no_marker": sum(1 for t in ren if t.get("marker") is None),
         "notes_mentioned": sum(1 for t in spoken if NOTES_MENTION.search(t["text"])),
@@ -82,16 +82,16 @@ def summarise(runs: list[dict]) -> str:
         "",
         "Rates over all runs of each scenario; a number in brackets is the range across runs.",
         "",
-        "| Scenario | Runs | Verdicts | Compound questions | No marker | Notes mentioned | First word median / p90 (s) | Judge passed | App $ |",
+        "| Scenario | Runs | Scores | Compound questions | No marker | Notes mentioned | First word median / p90 (s) | Judge passed | App $ |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for name, rs in by.items():
-        verdicts = ", ".join(sorted({str(r["verdict"]) for r in rs}))
+        scores = ", ".join(str(r["score"]) for r in rs)
         compound = _pct(sum(r["compound"] for r in rs), sum(r["questions"] for r in rs))
         compound += " (" + "/".join(_pct(r["compound"], r["questions"]) for r in rs) + ")"
         judged = [p for r in rs for p in r["judge"].values()]
         lines.append(
-            f"| {name} | {len(rs)} | {verdicts} | {compound} | {_spread([r['no_marker'] for r in rs])} | "
+            f"| {name} | {len(rs)} | {scores} | {compound} | {_spread([r['no_marker'] for r in rs])} | "
             f"{sum(r['notes_mentioned'] for r in rs)} in {sum(1 for r in rs if r['notes_mentioned'])}/{len(rs)} runs | "
             f"{_spread([r['first_word_median'] for r in rs], '{:.1f}')} / {_spread([r['first_word_p90'] for r in rs], '{:.1f}')} | "
             f"{_pct(sum(judged), len(judged))} | {_spread([r['app_usd'] for r in rs], '{:.2f}')} |"

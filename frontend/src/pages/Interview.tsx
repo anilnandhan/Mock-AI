@@ -90,8 +90,6 @@ export default function Interview({ sessionId }: { sessionId: string }) {
               confirmingEnd={confirmingEnd}
               onConfirmEnd={endNow}
               onCancelEnd={() => setConfirmingEnd(false)}
-              showChat={shown.chat}
-              onToggleChat={() => toggle('chat')}
             />
           }
         />

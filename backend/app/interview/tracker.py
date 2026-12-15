@@ -13,6 +13,7 @@ import time
 from .. import principles, usage
 from ..config import settings
 from ..problems import Problem
+from ..prompting import DATA, GUIDANCE, OUTPUT, Section, build_prompt
 from ..providers.anthropic_provider import get_client
 from .prompts import PHASE_TARGET_MINUTES, PHASES, STATE_SCHEMA
 
@@ -27,20 +28,17 @@ def tracker_system_prompt(problem: Problem) -> str:
         "level_2_direction": problem.hints[1],
         "level_3_near_solution": problem.hints[2],
     }
-    return f"""You keep the records for a live mock coding interview. The interviewer, Ren, is talking with a candidate about one problem. After each of Ren's replies you get the latest exchange and report the interview state. You never talk to anyone.
-
-# Phases, in order
-{phases}
+    return build_prompt(
+        """You keep the records for a live mock coding interview. The interviewer, Ren, is talking with a candidate about one problem. After each of Ren's replies you get the latest exchange and report the interview state. You never talk to anyone.""",
+        Section(GUIDANCE, "Phases, in order", f"""{phases}
 - intro: Ren greets the candidate and introduces the problem.
 - clarify: the candidate asks questions about the problem.
 - approach: the candidate explains how they would solve it and its complexity.
 - code: the candidate writes the code.
 - dry_run: the candidate walks through their code on an example.
 - follow_up: Ren asks a follow-up question about a variation.
-- wrap_up: Ren thanks the candidate, answers their questions, and closes.
-
-# What to report
-- phase: the phase the interview is in after Ren's reply. Phases only move forward, normally one at a time. Move on when Ren moves on:
+- wrap_up: Ren thanks the candidate, answers their questions, and closes."""),
+        Section(OUTPUT, "What to report", f"""- phase: the phase the interview is in after Ren's reply. Phases only move forward, normally one at a time. Move on when Ren moves on:
   - approach: Ren asks for their approach, or the candidate starts describing one.
   - code: only when Ren explicitly tells them to start writing code (for example "go ahead and code it"). Pushing them to improve the approach ("can you do better", "can you get below O of n squared"), guiding questions and worked examples all stay in approach.
   - dry_run: Ren asks them to walk through their finished code on an input.
@@ -49,10 +47,9 @@ def tracker_system_prompt(problem: Problem) -> str:
 - hint_level_given: the hint level Ren gave in this reply, 0 if none. {principles.HINT} Repeating or rephrasing a hint already given is 0 too. Pick the level by how much Ren revealed: 1 points at what to think about, 2 gives the direction, 3 is nearly the idea; if it reveals more than a level, use the higher one. In follow-ups, use the same three strengths. The main problem's ladder, as an example of each level:
 {json.dumps(hints, indent=2)}
 - interview_over: true only if Ren's reply closes the interview (she says goodbye or thanks them for their time and ends).
-- note: one short private observation useful for the final evaluation (what the candidate did well or badly in this exchange), or an empty string.
-
-# Problem
-{problem.title}: {problem.statement}"""
+- note: one short private observation useful for the final evaluation (what the candidate did well or badly in this exchange), or an empty string."""),
+        Section(DATA, "Problem", f"{problem.title}: {problem.statement}"),
+    )
 
 
 async def track(

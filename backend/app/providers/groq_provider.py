@@ -9,7 +9,7 @@ from typing import Any
 import groq
 
 from ..config import settings
-from ..report.prompts import SCORE_MAX
+from ..report.prompts import RATING_MAX
 from .base import ProviderError
 
 log = logging.getLogger(__name__)
@@ -70,9 +70,9 @@ class GroqProvider:
             raise ProviderError("The report was cut off. Please try again.")
         data = json.loads(choice.message.content or "")
         # Restore the 0-5 range that the loosened schema could not enforce.
-        for score in data.get("scores", []):
+        for score in data.get("ratings", []):
             if isinstance(score.get("score"), int):
-                score["score"] = min(SCORE_MAX, max(0, score["score"]))
+                score["score"] = min(RATING_MAX, max(0, score["score"]))
         return data
 
     def describe_error(self, exc: Exception) -> str:

@@ -1,10 +1,9 @@
 /**
  * Feature switches, set in frontend/.env.local (restart `npm run dev` after changing).
  *
- * Reports are off by default while we test the conversation: each one is a
- * paid call to the report model. Turn them back on with VITE_ENABLE_REPORTS=true.
+ * Feedback after the interview (the report and Ren's debrief) is switched on the backend
+ * (FEEDBACK_ENABLED); the pages read it from the session.
  */
-export const REPORTS_ENABLED = import.meta.env.VITE_ENABLE_REPORTS === 'true'
 
 /**
  * The interview is spoken, like a real one, so there is no box for typing to Ren.

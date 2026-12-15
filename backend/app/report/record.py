@@ -128,5 +128,5 @@ how it ended: {ended}
 
 
 def build_report_input(session: InterviewSession, problem: Problem, rows: list[Message]) -> str:
-    return interview_record(session, problem, rows) + "\n\nTrace the final code on the tricky cases, then write your assessment."
+    return interview_record(session, problem, rows) + "\n\nTrace the final code on the tricky inputs, then write the report."
 

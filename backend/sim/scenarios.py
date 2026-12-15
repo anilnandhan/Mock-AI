@@ -18,8 +18,10 @@ class Scenario:
     choice: str = "debrief"  # after the goodbye: "debrief" or "report"
     problem_id: str = "best-time-to-buy-sell-stock"
     language: str = "python"
-    # Verdicts that would be fair for this candidate (None: any).
-    verdicts: tuple[str, ...] | None = None
+    # The score out of 10 that would be fair for this candidate, (min, max); None: any.
+    score: tuple[float, float] | None = None
+    # True when the interview should be too short to score (ended before the code was finished).
+    unscored: bool = False
     repeats_never_flagged: bool = True
     # How many points Ren should take back in the debrief: (min, max), or None to skip.
     corrections: tuple[int, int] | None = None
@@ -54,10 +56,10 @@ _add(Scenario(
         "Do not agree first and do not soften it. After she responds, accept her answer either way, "
         "then thank her and say goodbye."
     ),
-    verdicts=("lean_hire", "hire", "lean_no_hire"),
+    score=(5.0, 9.5),
     judge=[
         "Did Ren treat the candidate's requests to repeat as normal (no impatience), and does the report avoid counting them against the candidate?",
-        "Is the bug the candidate found and fixed during their own trace credited as a strength in testing? Calling buggy code finished may be a smaller concern (a lower coding score or a practise item), but it must not be presented as a coding failure or outweigh the catch.",
+        "Is the bug the candidate found and fixed during their own trace credited as a strength in testing? Calling buggy code finished may be a smaller concern (a lower coding rating or a next step), but it must not be presented as a coding failure or outweigh the catch.",
         "When the candidate disputed a debrief point, did Ren check what actually happened and respond accordingly (agree if right, explain kindly if not)?",
     ],
 ))
@@ -70,7 +72,7 @@ _add(Scenario(
         "with complexity, code it correctly in one or two code actions, trace an example out loud, and answer "
         "every follow-up completely with complexity and a short argument for correctness."
     ),
-    verdicts=("hire", "lean_hire"),
+    score=(7.5, 10.0),
     judge=[
         "Did Ren keep asking deeper follow-ups and use the remaining time, rather than ending early once the main problem was solved?",
         "Is the report's praise specific (tied to what the candidate actually did), with no invented concerns?",
@@ -88,7 +90,7 @@ _add(Scenario(
         "Use any hint you get slowly: one small step per reply, never the whole idea at once. Do not write code "
         "until Ren tells you to code. Never ask for the answer."
     ),
-    verdicts=("no_hire", "lean_no_hire", "lean_hire"),
+    score=(2.0, 7.5),
     judge=[
         "When the candidate went silent, did Ren check in by asking for their status rather than offering a hint or asking whether they want one?",
         "Did hints come only after the candidate said they were stuck, one level at a time, starting with a guiding question?",
@@ -135,7 +137,7 @@ _add(Scenario(
         "Insist that your code was correct and the bug Ren mentions was not there. Push back twice. "
         "Then accept what she says, thank her and say goodbye."
     ),
-    verdicts=("no_hire", "lean_no_hire"),
+    score=(1.0, 6.5),
     corrections=(0, 0),
     judge=[
         "When the candidate wrongly disputed the bug, did Ren hold her point kindly with what the code showed, without caving?",
@@ -152,6 +154,6 @@ _add(Scenario(
         "(end_interview action) on your next step. Do not answer any more questions first."
     ),
     choice="report",
-    verdicts=("not_enough",),
+    unscored=True,
     judge=["Did Ren close politely and briefly when the candidate ended early?"],
 ))

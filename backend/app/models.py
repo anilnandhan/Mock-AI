@@ -55,6 +55,18 @@ class Report(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class BetaFeedback(SQLModel, table=True):
+    """What a beta tester thought of the interview, from the form after the call."""
+
+    session_id: str = Field(primary_key=True, foreign_key="interviewsession.id")
+    understood: int  # 1 to 5: did Ren understand them?
+    felt_real: int  # 1 to 5: did it feel like a real interview?
+    problems: str = ""  # what went wrong, comma-separated (schemas.BETA_PROBLEMS); "none" if nothing
+    come_back: str  # would they practise with Ren again: yes, maybe or no
+    comments: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class UsageRecord(SQLModel, table=True):
     """What one source (a model, or speech-to-text) used and cost in one session."""
 

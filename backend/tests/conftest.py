@@ -7,3 +7,5 @@ def _no_real_report_check(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "report_check_model", "")
+    # Feedback is off for the beta; the tests cover it as it works when turned on.
+    monkeypatch.setattr(settings, "feedback_enabled", True)

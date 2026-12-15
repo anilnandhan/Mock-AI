@@ -1,8 +1,9 @@
-"""The assessment: one review of the whole interview by the report model.
+"""The feedback report: one review of the whole interview by the report model.
 
 It is both the candidate's written report and Ren's private notes for the debrief
-(interview/debrief.py), so the two always agree. The call starts it at the goodbye; the report
-page waits for it, or makes it when there was no call to start it.
+(interview/debrief.py), so the two always agree. The call starts it when the interview
+reaches its wrap-up; the report page waits for it, or makes it when there was no call to
+start it. The score out of 10 is worked out from its hidden ratings (score.py).
 """
 
 import asyncio
@@ -21,12 +22,18 @@ from ..providers import ProviderError, get_provider
 from .fact_check import fact_check
 from .prompts import REPORT_SCHEMA, REPORT_SYSTEM_PROMPT
 from .record import build_report_input, interview_record
+from .score import overall_score
 
 log = logging.getLogger("app.report")
 
 
 class ReportError(Exception):
     pass
+
+
+def is_current(data: dict) -> bool:
+    """Is this report in the current format? Older ones are written again when asked for."""
+    return "went_well" in data and "score" in data
 
 
 # One report per session: a second request while one is being written waits for it
@@ -48,7 +55,7 @@ async def _generate_report(db: Session, session: InterviewSession, problem: Prob
     existing = db.get(Report, session.id)
     if existing:
         data = json.loads(existing.data_json)
-        if "moments" in data:
+        if is_current(data):
             return data
         db.delete(existing)  # made in an older format: write it again in the current one
         db.commit()
@@ -73,6 +80,7 @@ async def _generate_report(db: Session, session: InterviewSession, problem: Prob
     data, fixes = await fact_check(interview_record(session, problem, rows), data)
     for fix in fixes:
         log.info("[%s] report fact check: %s", session.id[:8], fix["problem"])
+    data["score"] = overall_score(data)
 
     db.add(Report(session_id=session.id, data_json=json.dumps(data)))
     db.commit()
@@ -87,7 +95,7 @@ async def apply_debrief_corrections(session_id: str) -> None:
         if not report:
             return
         data = json.loads(report.data_json)
-        if "corrections" in data or "moments" not in data:
+        if "corrections" in data or not is_current(data):
             return
         rows = db.exec(select(Message).where(Message.session_id == session_id, Message.phase == "debrief").order_by(Message.id)).all()
     said = [

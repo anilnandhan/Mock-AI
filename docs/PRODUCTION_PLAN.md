@@ -287,19 +287,22 @@ Ren's four principles (know before you speak, only what is on the record, one qu
 **Techniques chosen:**
 - **Principles with reasons**, not rules about one case.
 - **Phase guidance sent in the turn context when a phase starts**, with the next phase's guidance too, since the move happens within her reply. It is sent again after a rejoin.
-- **Debrief instructions sent when the debrief starts**, built on the report's `FEEDBACK_STYLE` so the two agree.
+- **Debrief instructions sent when the debrief starts.** The report and the debrief share one set of feedback blocks (`app/feedback.py`: mentor stance, the four questions, `FEEDBACK_STYLE`, judging code, ending early), so Ren never says something the report contradicts.
 - **XML tags for data.**
 - **Thinking set by effort**, never by prose.
 - **Structured outputs.**
 - **A few varied, generic examples**, never one taken from a problem (a test checks this).
 - **Separate calls for separate jobs.**
-- **An anchored 1–5 scale per area** in the report.
-- **Evidence before the verdict:** the report schema writes moments → scores → practise → summary → verdict.
+- **Feedback, not a hiring decision** (decided 15 Dec): the report answers how it went, what went well, what to improve and what to do next. No hire or no-hire verdict anywhere.
+- **A score out of 10, worked out in code** (`report/score.py`) from hidden 1–5 ratings per area on an anchored scale, with fixed weights. Areas not reached are left out; unfinished code gets no score.
+- **Evidence before judgement:** the report schema writes code_finished → went_well → to_improve → ratings → score_driver → next_steps → summary, and every point starts with a hidden `evidence` field (the exact words or code it rests on), which the fact check verifies.
 - **The report's second-pass fact check.**
 
 Mid-conversation system messages were considered: Pipecat 1.17 turns them into user messages, so our notes stay tagged in the turn context.
 
-**Structure of every prompt:** role and purpose → principles → situation guidance (only what is specific) → output format → data.
+**Structure of every prompt:** role and purpose → principles → situation guidance (only what is specific) → output format → data. `app/prompting.py` builds every prompt and refuses sections out of order.
+
+**Word budgets** (raised 15 Dec): report 2,000 (was 1,800) and debrief guide 1,800 (was 1,250). The debrief now carries the shared feedback and code-judging rules it used to lack, and the report gained the evidence and score rules. The extra words cost well under a cent per mock.
 
 **How fixes are made:**
 - Name the principle a failure broke, and strengthen its wording in `principles.py`.
