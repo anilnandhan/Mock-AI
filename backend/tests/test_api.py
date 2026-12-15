@@ -321,3 +321,21 @@ def test_silence_check_ins_stop_and_idle_call_closes(client, monkeypatch):
     with Session(db_module.engine) as db:
         s = db.get(InterviewSession, sid)
         assert "stepped away" in build_turn_text(s, "idle", "10 minutes", None)
+
+
+def test_beta_feedback_is_saved_and_replaced(client):
+    sid = new_session(client)
+    assert client.get(f"/api/sessions/{sid}").json()["beta_feedback_given"] is False
+    form = {"understood": 4, "felt_real": 5, "problems": ["slow"], "come_back": "yes", "comments": "  Felt real.  "}
+    assert client.post(f"/api/sessions/{sid}/beta-feedback", json=form).status_code == 204
+    again = {**form, "felt_real": 3, "problems": ["misheard", "slow", "misheard"], "come_back": "maybe"}
+    assert client.post(f"/api/sessions/{sid}/beta-feedback", json=again).status_code == 204
+    assert client.get(f"/api/sessions/{sid}").json()["beta_feedback_given"] is True
+    with Session(db_module.engine) as db:
+        from app.models import BetaFeedback
+
+        row = db.get(BetaFeedback, sid)
+        assert (row.felt_real, row.problems, row.come_back, row.comments) == (3, "misheard,slow", "maybe", "Felt real.")
+    for bad in ({"felt_real": 6}, {"problems": []}, {"problems": ["other"]}, {"come_back": "sure"}):
+        assert client.post(f"/api/sessions/{sid}/beta-feedback", json={**form, **bad}).status_code == 422
+    assert client.post("/api/sessions/nope/beta-feedback", json=form).status_code == 404

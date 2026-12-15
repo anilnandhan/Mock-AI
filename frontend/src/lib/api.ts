@@ -35,6 +35,20 @@ export type SessionData = {
   transcript: TranscriptEntry[]
   code: string
   has_report: boolean
+  feedback_enabled: boolean // off for the beta: no report or debrief
+  beta_feedback_given: boolean
+}
+
+/** What a tester can tick under "Did anything go wrong?" ("none" stands alone). */
+export type BetaProblem = 'interrupted' | 'slow' | 'misheard' | 'gave_away' | 'confusing' | 'audio' | 'none'
+
+/** The beta form after the call. */
+export type BetaFeedback = {
+  understood: number // 1 to 5
+  felt_real: number // 1 to 5
+  problems: BetaProblem[]
+  come_back: 'yes' | 'maybe' | 'no'
+  comments: string
 }
 
 /** Sent by the server over the call whenever Ren updates the interview state. */
@@ -44,34 +58,23 @@ export type CallState = {
   status: 'active' | 'debrief' | 'ended'
 }
 
-export type ScoreArea =
-  | 'problem_solving'
-  | 'coding'
-  | 'testing'
-  | 'follow_up'
-  | 'communication'
-  | 'clarifying'
-
-export type Verdict = 'no_hire' | 'lean_no_hire' | 'lean_hire' | 'hire' | 'not_enough'
-
-/** A moment that mattered, and how it came across to the interviewer. */
-export type Moment = {
+/** One point in the feedback: a moment, and how it came across to the interviewer. */
+export type FeedbackPoint = {
   time: string // for ordering only; never shown
-  when?: string // the moment in words (older reports have none)
-  kind: 'strength' | 'concern'
+  when: string // the moment in words
   what: string
   read: string
-  stronger: string
 }
 
-/** The mentor's assessment: the written report (Ren uses the same one in the debrief). */
+/** Ren's written feedback (she talks the same report through in the debrief). */
 export type ReportData = {
-  verdict: Verdict
-  verdict_line: string
+  score: number | null // out of 10, worked out from hidden ratings; null when too short to score
+  score_driver: string
   summary: string
-  moments: Moment[]
-  scores: { area: ScoreArea; score: number; reason: string }[] // 1-5; 0 = not reached
-  practise: { title: string; why: string; drill: string }[]
+  went_well: FeedbackPoint[]
+  to_improve: (FeedbackPoint & { stronger: string })[]
+  next_steps: { title: string; why: string; drill: string }[]
+  intended_approach: string
   // Points Ren took back in the debrief, added when it ends.
   corrections?: { point: string; correction: string }[]
 }
@@ -101,6 +104,15 @@ export const api = {
     }).then((r) => json<SessionData>(r)),
 
   session: (id: string) => fetch(`/api/sessions/${id}`).then((r) => json<SessionData>(r)),
+
+  betaFeedback: (id: string, form: BetaFeedback) =>
+    fetch(`/api/sessions/${id}/beta-feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form),
+    }).then((r) => {
+      if (!r.ok) return json<never>(r)
+    }),
 
   report: (id: string) =>
     fetch(`/api/sessions/${id}/report`, { method: 'POST' }).then((r) => json<ReportData>(r)),

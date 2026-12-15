@@ -20,19 +20,22 @@ from app.report.record import build_report_input
 from tests.test_api import client, new_session  # noqa: F401  (fixture)
 
 NOTES = {
-    "verdict": "lean_hire",
-    "verdict_line": "Optimal solution with one hint; the follow-up needed nudges.",
-    "summary": "You found the one-pass idea after a nudge and coded it cleanly.",
-    "moments": [
-        {"time": "03:10", "kind": "strength", "what": "You asked about empty input before solving.", "read": "Good, they think about edges.", "stronger": ""},
-        {"time": "12:40", "kind": "concern", "what": "You started coding before stating the complexity.", "read": "I wasn't sure they knew the cost.", "stronger": "This is one pass, so O of n time and O of 1 space."},
+    "code_finished": True,
+    "went_well": [
+        {"evidence": "Candidate: \"can the array be empty?\"", "time": "03:10", "when": "Before solving", "what": "You asked about empty input before solving.", "read": "Good, you think about edges."},
     ],
-    "scores": [
+    "to_improve": [
+        {"evidence": "Candidate: \"okay let me code it\"", "time": "12:40", "when": "Before you started coding", "what": "You started coding before stating the complexity.", "read": "I wasn't sure you knew the cost.", "stronger": "This is one pass, so O of n time and O of 1 space."},
+    ],
+    "ratings": [
         {"area": "problem_solving", "score": 4, "reason": "Reached the optimal idea."},
         {"area": "follow_up", "score": 0, "reason": "No follow-up was asked."},
     ],
-    "practise": [{"title": "Say the cost first", "why": "At 12:40 you coded before the complexity.", "drill": "State time and space before typing."}],
+    "score_driver": "Say the complexity before you code.",
+    "next_steps": [{"title": "Say the cost first", "why": "You coded before the complexity.", "drill": "On your next three problems, state time and space before typing."}],
+    "summary": "You found the one-pass idea after a nudge and coded it cleanly.",
     "intended_approach": "Track the lowest price so far and the best profit, in one pass, O of n time and O of 1 space.",
+    "score": 8.0,
 }
 
 REAL_SLEEP = asyncio.sleep
@@ -127,15 +130,19 @@ def test_debrief_is_a_conversation_with_the_assessment_then_finish_hangs_up(clie
         s = session_of(call)
         assert (s.status, s.phase) == ("debrief", "debrief")
         assert any(isinstance(f, TTSSpeakFrame) and f.text == debrief.OPENING for f in call.task.frames)
-        assert "interviewer hat" in debrief.OPENING and debrief.OPENING.endswith("how do you feel it went?")
+        assert "interviewer hat" in debrief.OPENING and "walk you through how it went" in debrief.OPENING
 
         assert call._after_reply(debrief.OPENING, interrupted=False) == "opening"
         for _ in range(5):
             await REAL_SLEEP(0)
-        notes = [t for t in said_to_ren(call.task.frames) if t.startswith("(Your private assessment")]
-        assert len(notes) == 1 and "Verdict: lean hire." in notes[0]
+        notes = [t for t in said_to_ren(call.task.frames) if t.startswith("<assessment>")]
+        assert len(notes) == 1 and "Score: 8 out of 10" in notes[0] and "Say the complexity before you code." in notes[0]
         assert "A stronger answer: This is one pass" in notes[0] and "follow-up reasoning not reached" in notes[0]
+        assert "(evidence: Candidate:" in notes[0] and "12:40" not in notes[0]  # the evidence, never the times
         assert call.notes_sent
+        # Ren leads: with nobody speaking, her notes make her start on the feedback at once.
+        sent = [f for f in call.task.frames if isinstance(f, LLMMessagesAppendFrame) and f.messages[0]["content"] == notes[0]]
+        assert sent[0].run_llm
 
         # Their reply goes to Ren as it is: no cue, no "not ready" note.
         context = LLMContext(messages=[{"role": "user", "content": "I think it went okay."}])
@@ -154,7 +161,7 @@ def test_debrief_is_a_conversation_with_the_assessment_then_finish_hangs_up(clie
     # Rejoining the debrief rebuilds the conversation with the assessment.
     rejoined = voice.InterviewCall(call.session_id, call.problem, connection=None)
     history = [m["content"] for m in rejoined.load_history()]
-    assert any("chose to talk it through" in h for h in history) and any("at 03:10 (strength)" in h for h in history)
+    assert any("chose to talk it through" in h for h in history) and any("- Before solving: You asked about empty input" in h for h in history)
     assert rejoined.notes_sent
 
     async def finish():
@@ -205,7 +212,7 @@ def test_no_debrief_when_nobody_is_there(client, monkeypatch):  # noqa: F811
     asyncio.run(silent._after_goodbye())
     assert silent.finished and not silent.in_debrief and not silent.choosing
 
-    monkeypatch.setattr(settings, "debrief_enabled", False)
+    monkeypatch.setattr(settings, "feedback_enabled", False)
     off = make_call(client, monkeypatch)
     off.record.save("candidate", "user", "hello")
     asyncio.run(off._after_goodbye())
@@ -327,7 +334,7 @@ def test_two_report_requests_at_once_make_one_report(client, monkeypatch):  # no
         async def generate_json(self, *args):
             calls.append(1)
             await REAL_SLEEP(0.05)
-            return {"moments": [], "verdict": "lean_hire"}
+            return {**NOTES, "score": None}
 
     monkeypatch.setattr(report_module, "get_provider", lambda _name: FakeProvider())
 
@@ -340,3 +347,63 @@ def test_two_report_requests_at_once_make_one_report(client, monkeypatch):  # no
 
     a, b = asyncio.run(both())
     assert a == b and len(calls) == 1
+    assert a["score"] == 8.0  # worked out from the ratings, not taken from the model
+
+
+def test_notes_arriving_while_someone_speaks_wait_for_the_next_reply(client, monkeypatch):  # noqa: F811
+    call = make_call(client, monkeypatch)
+    fake_assessment(monkeypatch)
+    call.record.save("candidate", "user", "hello")
+
+    async def scenario():
+        call.choosing = True
+        await call.choose("debrief")
+        call.candidate_talking = True
+        call._after_reply(debrief.OPENING, interrupted=False)
+        for _ in range(5):
+            await REAL_SLEEP(0)
+
+    asyncio.run(scenario())
+    sent = [f for f in call.task.frames if isinstance(f, LLMMessagesAppendFrame) and f.messages[0]["content"].startswith("<assessment>")]
+    assert len(sent) == 1 and not sent[0].run_llm
+
+
+def test_report_starts_when_the_interview_reaches_wrap_up(client, monkeypatch):  # noqa: F811
+    call = make_call(client, monkeypatch)
+    fake_assessment(monkeypatch)
+    call.record.save("candidate", "user", "hello")
+
+    async def scenario():
+        await call._set_phase("follow_up")
+        assert call.notes_task is None
+        await call._set_phase("wrap_up")
+        assert call.notes_task is not None
+        assert await call.notes_task == NOTES
+
+    asyncio.run(scenario())
+
+
+def test_notes_are_data_only():
+    """How to use the notes is in the debrief guide; the notes themselves hold no instructions."""
+    text = debrief.notes_text(NOTES)
+    assert text.startswith("<assessment>") and text.endswith("</assessment>")
+    for instruction in ("do not", "never", "must", "(Your"):
+        assert instruction not in text
+    assert "no score: the interview stopped" in debrief.notes_text({**NOTES, "score": None})
+    assert debrief.NOT_READY == "<assessment>not ready yet</assessment>"
+
+
+def test_feedback_off_writes_no_report_and_offers_no_debrief(client, monkeypatch):  # noqa: F811
+    """The beta switch: no report is written or paid for, at wrap-up or from the report page."""
+    monkeypatch.setattr(settings, "feedback_enabled", False)
+    written: list[str] = []
+    fake_assessment(monkeypatch, written)
+    call = make_call(client, monkeypatch)
+    call.record.save("candidate", "user", "hello")
+    asyncio.run(call._set_phase("wrap_up"))
+    asyncio.run(call._after_goodbye())
+    assert call.notes_task is None and not written
+    assert call.finished and not call.choosing and not call.in_debrief
+
+    assert client.get(f"/api/sessions/{call.session_id}").json()["feedback_enabled"] is False
+    assert client.post(f"/api/sessions/{call.session_id}/report").status_code == 403

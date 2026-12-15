@@ -13,12 +13,13 @@ from app.providers import groq_provider
 from tests.test_api import client  # noqa: F401  (fixture)
 
 REPORT = {
-    "verdict": "lean_hire",
-    "verdict_line": "Solid.",
+    "code_finished": True,
+    "went_well": [{"evidence": "Candidate: can it be empty", "time": "01:00", "when": "Early on", "what": "Clarified", "read": "Good"}],
+    "to_improve": [],
+    "ratings": [{"area": "problem_solving", "score": 9, "reason": "r"}, {"area": "follow_up", "score": -1, "reason": "r"}],
+    "score_driver": "Trace before saying done.",
+    "next_steps": [],
     "summary": "It went well.",
-    "moments": [{"time": "01:00", "kind": "strength", "what": "Clarified", "read": "Good", "stronger": ""}],
-    "scores": [{"area": "problem_solving", "score": 9, "reason": "r"}, {"area": "follow_up", "score": -1, "reason": "r"}],
-    "practise": [],
     "intended_approach": "One pass.",
 }
 
@@ -59,11 +60,12 @@ def test_groq_report(groq_client, monkeypatch):
     sid = interview_with_answer(groq_client)
 
     report = groq_client.post(f"/api/sessions/{sid}/report").json()
-    assert report["verdict"] == "lean_hire"
-    assert [x["score"] for x in report["scores"]] == [5, 0]  # clamped into 0-5
+    assert report["summary"] == "It went well."
+    assert [x["score"] for x in report["ratings"]] == [5, 0]  # clamped into 0-5
+    assert report["score"] == 10  # from the clamped ratings; follow-ups not reached
     schema = fake.calls[0]["response_format"]["json_schema"]
     assert schema["strict"] is True
-    assert "enum" not in schema["schema"]["properties"]["scores"]["items"]["properties"]["score"]
+    assert "enum" not in schema["schema"]["properties"]["ratings"]["items"]["properties"]["score"]
     sent = fake.calls[0]["messages"][1]["content"]
     assert "asked about edge cases" in sent and "Can it be empty?" in sent
     # The interview is closed once the report is asked for.

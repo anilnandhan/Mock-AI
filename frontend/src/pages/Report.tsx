@@ -1,35 +1,12 @@
 import { useEffect, useState } from "react";
 import { navigate } from "../App";
-import {
-  api,
-  type ReportData,
-  type SessionData,
-  type Verdict,
-} from "../lib/api";
-import { REPORTS_ENABLED } from "../lib/features";
-
-const VERDICTS: Record<Verdict, { label: string; cls: string }> = {
-  no_hire: { label: "No hire", cls: "bad" },
-  lean_no_hire: { label: "Lean no hire", cls: "warn" },
-  lean_hire: { label: "Lean hire", cls: "good" },
-  hire: { label: "Hire", cls: "good" },
-  not_enough: { label: "Not enough to judge", cls: "neutral" },
-};
-
-const AREAS: Record<string, string> = {
-  problem_solving: "Problem solving",
-  coding: "Coding",
-  testing: "Testing",
-  follow_up: "Follow-up",
-  communication: "Communication",
-  clarifying: "Clarifying",
-};
-const AREA_ORDER = Object.keys(AREAS);
-const SCORE_MAX = 5;
+import { api, type ReportData, type SessionData } from "../lib/api";
+import BetaFeedbackForm from "../components/BetaFeedbackForm";
 
 /**
- * Ren's written feedback, as the mentor who was the interviewer: how an interviewer
- * would see this interview, then what to practise. The debrief uses the same assessment.
+ * Ren's written feedback, as the mentor who was the interviewer. It answers four questions:
+ * how did it go (with the score), what went well, what to improve, and what to do next.
+ * It is feedback, not a hiring decision. The debrief talks the same report through.
  */
 export default function Report({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<SessionData | null>(null);
@@ -44,24 +21,21 @@ export default function Report({ sessionId }: { sessionId: string }) {
       .catch(() => {});
   }, [sessionId]);
 
+  const feedbackOn = session?.feedback_enabled;
+
   useEffect(() => {
-    if (!REPORTS_ENABLED) return;
+    if (!feedbackOn) return; // wait for the session; never ask for a report while feedback is off
     setError(null);
     api
       .report(sessionId)
       .then(setReport)
       .catch((e) => setError(e.message));
-  }, [sessionId, attempt]);
+  }, [sessionId, attempt, feedbackOn]);
 
-  if (!REPORTS_ENABLED) {
+  if (session && !feedbackOn) {
     return (
       <div className="center-page">
-        <p>Reports are turned off while we test the conversation.</p>
-        <p className="muted">
-          Set VITE_ENABLE_REPORTS=true in frontend/.env.local and restart the
-          frontend to turn them back on.
-        </p>
-        <button onClick={() => navigate("/")}>Home</button>
+        <BetaFeedbackForm sessionId={sessionId} alreadyGiven={session.beta_feedback_given} />
       </div>
     );
   }
@@ -88,30 +62,42 @@ export default function Report({ sessionId }: { sessionId: string }) {
     );
   }
 
-  const v = VERDICTS[report.verdict] ?? VERDICTS.lean_no_hire;
-  const scores = [...report.scores].sort(
-    (a, b) => AREA_ORDER.indexOf(a.area) - AREA_ORDER.indexOf(b.area),
-  );
+  const problem = session?.problem;
 
   return (
     <div className="report">
       <button className="link" onClick={() => navigate("/")}>
         ← Home
       </button>
-      <header className="report-head">
-        <div className="muted">
-          Your feedback{session ? ` · ${session.problem.title}` : ""}
+
+      <section className="card score-card">
+        <div className="score-card-head">
+          <div className="score-figure" aria-label={report.score === null ? "No score" : `Score ${report.score} out of 10`}>
+            {report.score === null ? (
+              <span className="score-none">Too short to score</span>
+            ) : (
+              <>
+                <span className="score-value">{report.score}</span>
+                <span className="score-max">/ 10</span>
+              </>
+            )}
+          </div>
+          {problem && (
+            <div className="score-problem">
+              <div className="muted">Your feedback</div>
+              <div className="score-title">
+                {problem.title}{" "}
+                <span className={`badge ${problem.difficulty}`}>{problem.difficulty}</span>
+              </div>
+            </div>
+          )}
         </div>
-      </header>
-
-      <section className="card">
-        <h2>How an interviewer would see it</h2>
-        <p className="verdict-line">
-          <span className={`pill ${v.cls}`}>{v.label}</span>{" "}
-          {report.verdict_line}
-        </p>
         <p className="summary">{report.summary}</p>
-
+        {report.score !== null && report.score_driver && (
+          <p className="score-driver">
+            <b>To raise your score:</b> {report.score_driver}
+          </p>
+        )}
         {report.corrections && report.corrections.length > 0 && (
           <div className="corrections">
             <h3>Corrected when we talked</h3>
@@ -124,64 +110,66 @@ export default function Report({ sessionId }: { sessionId: string }) {
             </ul>
           </div>
         )}
-
-        {report.moments.length > 0 && <h3>The moments that mattered</h3>}
-        <ul className="moments">
-          {report.moments.map((m, i) => (
-            <li key={i} className={m.kind}>
-              <div>
-                {m.when && <div className="moment-when">{m.when}</div>}
-                <div>{m.what}</div>
-                <div className="read">“{m.read}”</div>
-                {m.kind === "concern" && m.stronger && (
-                  <div className="stronger">
-                    <b>Stronger:</b> {m.stronger}
-                  </div>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <h3>Scores</h3>
-        <div className="score-rows">
-          {scores.map((s) => (
-            <div key={s.area} className="score-row">
-              <span className="score-area">{AREAS[s.area] ?? s.area}</span>
-              {s.score ? (
-                <span
-                  className="score-bar"
-                  aria-label={`${s.score} out of ${SCORE_MAX}`}
-                >
-                  {Array.from({ length: SCORE_MAX }, (_, n) => (
-                    <i
-                      key={n}
-                      className={n < s.score ? `on s${s.score}` : ""}
-                    />
-                  ))}
-                </span>
-              ) : (
-                <span className="muted small-cap">Not reached</span>
-              )}
-              <span className="muted">{s.reason}</span>
-            </div>
-          ))}
-        </div>
       </section>
 
-      {report.practise.length > 0 && (
+      {report.went_well.length > 0 && (
         <section className="card">
-          <h2>What to practise</h2>
-          <ol className="practise">
-            {report.practise.map((p, i) => (
+          <h2>What went well</h2>
+          <ul className="points">
+            {report.went_well.map((p, i) => (
+              <li key={i} className="good">
+                <div className="point-when">{p.when}</div>
+                <div>{p.what}</div>
+                <div className="read">“{p.read}”</div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {report.to_improve.length > 0 && (
+        <section className="card">
+          <h2>What to improve</h2>
+          <ul className="points">
+            {report.to_improve.map((p, i) => (
+              <li key={i} className="improve">
+                <div className="point-when">{p.when}</div>
+                <div>{p.what}</div>
+                <div className="read">“{p.read}”</div>
+                {p.stronger && (
+                  <div className="stronger">
+                    <span>A stronger answer</span>
+                    {p.stronger}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {report.next_steps.length > 0 && (
+        <section className="card">
+          <h2>Next steps</h2>
+          <ol className="next-steps">
+            {report.next_steps.map((s, i) => (
               <li key={i}>
-                <b>{p.title}.</b> {p.why}
+                <b>{s.title}.</b> {s.why}
                 <div className="drill">
-                  <span>Drill:</span> {p.drill}
+                  <span>Try this:</span> {s.drill}
                 </div>
               </li>
             ))}
           </ol>
+        </section>
+      )}
+
+      {report.intended_approach && (
+        <section className="card">
+          <details className="approach">
+            <summary>How to solve it</summary>
+            <p>{report.intended_approach}</p>
+          </details>
         </section>
       )}
     </div>

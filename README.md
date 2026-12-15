@@ -107,7 +107,7 @@ The interview is a live voice call run by [Pipecat](https://github.com/pipecat-a
 - **Debrief.** Ren takes off the interviewer hat and becomes your mentor: someone who was in the room and saw it from the interviewer's side. She asks how you felt it went, gives her honest read (the verdict, and a number if you ask), goes through the moments that mattered one at a time, lets you try a stronger answer on the spot, and ends with the one thing to practise. It's a conversation, so steer it anywhere, including how to solve the problem (`backend/app/interview/debrief.py`, and the debrief section of `backend/app/interview/prompts.py`). Press **Finish debrief** any time; it also closes after 10 minutes, or 3 minutes of silence.
 - **Report.** Two parts. *How an interviewer would see it*: the verdict (no hire to hire), a short summary, the moments that mattered with what the interviewer was thinking (and a stronger answer for each concern), and scores out of 5. *What to practise*: one to three things, each with a drill. There's no transcript and no code walkthrough. Reports made in an older format are rewritten in this one when opened.
 
-The report page is **off by default** while we test the conversation. The assessment behind it is still made at every goodbye, because Ren needs it for the debrief. To turn them on, create `frontend/.env.local` with `VITE_ENABLE_REPORTS=true` and restart `npm run dev`.
+Feedback after the interview (the written report and Ren's debrief) is **off by default** for the beta: no report is written or paid for, the debrief is not offered, and the call ends with a thank-you. To turn both on, set `FEEDBACK_ENABLED=true` in `backend/.env` and restart the backend.
 
 ### Settings in `backend/.env`
 

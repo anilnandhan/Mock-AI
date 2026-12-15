@@ -62,8 +62,11 @@ class Settings(BaseSettings):
     # (the candidate has probably walked away; an open call keeps costing money).
     idle_end_seconds: float = 600.0
 
+    # Feedback after the interview: the written report and Ren's spoken debrief. Off for the
+    # beta (the interview alone is tested): no report is written or paid for, the debrief is not
+    # offered, and the report page says feedback is coming. FEEDBACK_ENABLED=true turns both on.
+    feedback_enabled: bool = False
     # The mentor debrief: after the goodbye, Ren talks with the candidate about how it went.
-    debrief_enabled: bool = True
     # The debrief closes after this long, or after this long with nothing from the candidate.
     debrief_minutes: int = 10
     debrief_idle_seconds: float = 180.0

@@ -262,6 +262,10 @@ class InterviewCall:
         self.record.set_phase(phase)
         await self._send_state()
         await self._apply_reasoning(phase)
+        if phase == "wrap_up":
+            # The interview's substance is over: start the report now, so Ren's debrief notes
+            # (and the report page) are ready by the time the goodbye is said.
+            self._start_notes()
 
     async def _apply_reasoning(self, phase: str) -> None:
         """Switch Ren's thinking for the phase she is now in (see JUDGING_PHASES)."""
@@ -334,7 +338,7 @@ class InterviewCall:
         """Ren has said goodbye: offer the feedback choice, or hang up (after the debrief, or when nobody is there)."""
         if self.finished:
             return
-        if self.in_debrief or not settings.debrief_enabled or self.end_reason == "idle" or not self.record.candidate_spoke():
+        if self.in_debrief or not settings.feedback_enabled or self.end_reason == "idle" or not self.record.candidate_spoke():
             await self._finish()
         else:
             await self._offer_choice()
@@ -366,6 +370,8 @@ class InterviewCall:
             await self._finish()
 
     def _start_notes(self) -> None:
+        if not settings.feedback_enabled:  # beta: no report is written (or paid for)
+            return
         if self.notes_task is None:
             self.notes_task = asyncio.create_task(self._prepare_notes(), name=f"debrief-notes-{self.sid}")
 
@@ -419,9 +425,12 @@ class InterviewCall:
             return
         self.notes_sent = True
         self.record.save("event", "user", "[debrief_notes]", meta=notes)
-        log.info("[%s] assessment reached Ren", self.sid)
+        # Ren leads the debrief: with her notes in hand she starts on the feedback at once,
+        # unless someone is speaking, in which case she uses them in her next reply.
+        lead = not (self.candidate_talking or self.bot_speaking)
+        log.info("[%s] assessment reached Ren%s", self.sid, "; she starts the feedback" if lead else "")
         await self.task.queue_frames(
-            [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.notes_text(notes, self.record.code_history())}], run_llm=False)]
+            [LLMMessagesAppendFrame(messages=[{"role": "user", "content": debrief.notes_text(notes, self.record.code_history())}], run_llm=lead)]
         )
 
     async def _check_debrief_closed(self, text: str) -> None:

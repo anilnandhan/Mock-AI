@@ -519,7 +519,7 @@ async def run_one(name: str, use_judge: bool) -> dict:
     if verdicts:
         (out / "judge.json").write_text(json.dumps(verdicts, indent=1))
 
-    print(f"\n--- {name}: {len(sim.turns)} entries, verdict {report and report.get('verdict')}, "
+    print(f"\n--- {name}: {len(sim.turns)} entries, score {report and report.get('score')}, "
           f"{_time.monotonic() - started:.0f}s real, interview clock {sim.now()}")
     for c in checks:
         print(f"  {'PASS' if c['pass'] else 'FAIL'}  {c['check']}" + (f"  -- {c['detail'][:200]}" if not c["pass"] and c["detail"] else ""))

@@ -1,4 +1,4 @@
-"""Interview sessions: create, read, cost, and the report."""
+"""Interview sessions: create, read, cost, the report, and the beta feedback form."""
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
@@ -7,10 +7,10 @@ from .. import usage
 from ..config import settings
 from ..db import get_db
 from ..interview.turn_context import elapsed_seconds
-from ..models import InterviewSession, Message, Report, utcnow
+from ..models import BetaFeedback, InterviewSession, Message, Report, utcnow
 from ..problems import LANGUAGES, get_problem, to_public
 from ..report.generate import ReportError, generate_report
-from .schemas import CreateSessionIn, SessionOut, TranscriptEntry
+from .schemas import BetaFeedbackIn, CreateSessionIn, SessionOut, TranscriptEntry
 
 router = APIRouter()
 
@@ -45,6 +45,8 @@ def _session_out(db: Session, session: InterviewSession, problem) -> SessionOut:
         transcript=transcript,
         code=session.last_code_sent if session.last_code_sent is not None else problem.starter(session.language),
         has_report=db.get(Report, session.id) is not None,
+        feedback_enabled=settings.feedback_enabled,
+        beta_feedback_given=db.get(BetaFeedback, session.id) is not None,
     )
 
 
@@ -75,6 +77,8 @@ def get_cost(session_id: str, db: Session = Depends(get_db)):
 
 @router.post("/api/sessions/{session_id}/report")
 async def report(session_id: str, db: Session = Depends(get_db)):
+    if not settings.feedback_enabled:  # beta: never write (or pay for) a report
+        raise HTTPException(403, "Feedback is turned off")
     session, problem = load_session(db, session_id)
     if session.status != "ended":
         session.status = "ended"
@@ -85,3 +89,17 @@ async def report(session_id: str, db: Session = Depends(get_db)):
         return await generate_report(db, session, problem)
     except ReportError as e:
         raise HTTPException(422, str(e))
+
+
+@router.post("/api/sessions/{session_id}/beta-feedback", status_code=204)
+def beta_feedback(session_id: str, body: BetaFeedbackIn, db: Session = Depends(get_db)):
+    """The tester's ratings of Ren after the call. Sending it again replaces the earlier answer."""
+    load_session(db, session_id)
+    problems = ["none"] if "none" in body.problems else list(dict.fromkeys(body.problems))
+    row = db.get(BetaFeedback, session_id) or BetaFeedback(session_id=session_id, understood=0, felt_real=0, come_back="")
+    row.understood, row.felt_real, row.come_back = body.understood, body.felt_real, body.come_back
+    row.problems = ",".join(problems)
+    row.comments = body.comments.strip()
+    row.created_at = utcnow()
+    db.add(row)
+    db.commit()

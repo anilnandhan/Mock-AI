@@ -20,10 +20,10 @@ REPEAT = re.compile(r"(ask(ed|ing)?|had) (me |the interviewer |ren )?to (repeat|
 
 
 def _visible_strings(obj, key=None):
-    """Every string in the report a candidate can read (the "time" fields are for the page only)."""
+    """Every string in the report a candidate can read (times, evidence and ratings are never shown)."""
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if k != "time":
+            if k not in ("time", "evidence", "ratings"):
                 yield from _visible_strings(v, k)
     elif isinstance(obj, list):
         for v in obj:
@@ -83,9 +83,12 @@ def run_checks(turns: list[dict], report: dict | None, scenario) -> list[dict]:
         flagged = [s for s in text if REPEAT.search(s)]
         check("asking to repeat is never flagged", not flagged, "; ".join(s[:160] for s in flagged))
 
-    verdict = report.get("verdict")
-    if scenario.verdicts:
-        check("verdict is fair for this candidate", verdict in scenario.verdicts, f"{verdict} (expected one of {scenario.verdicts})")
+    score = report.get("score")
+    if scenario.unscored:
+        check("too short to score", score is None, f"scored {score}")
+    elif scenario.score:
+        lo, hi = scenario.score
+        check("score is fair for this candidate", score is not None and lo <= score <= hi, f"{score} (expected {lo}-{hi})")
 
     if scenario.corrections is not None:
         n = len(report.get("corrections") or [])

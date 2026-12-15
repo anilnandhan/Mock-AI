@@ -15,12 +15,16 @@ from .prompts import FACT_CHECK_PROMPT, FACT_CHECK_SCHEMA
 
 log = logging.getLogger("app.report")
 
+# Fields a fix never rewrites: the time orders the points, and the evidence is the record's own words.
+KEEP_AS_IS = ("time", "evidence")
+
+
 def _replace_everywhere(obj, old: str, new: str) -> tuple[object, int]:
     """obj with every string in it that contains old rewritten; and how many strings changed."""
     if isinstance(obj, dict):
         out, n = {}, 0
         for k, v in obj.items():
-            out[k], m = (v, 0) if k == "time" else _replace_everywhere(v, old, new)
+            out[k], m = (v, 0) if k in KEEP_AS_IS else _replace_everywhere(v, old, new)
             n += m
         return out, n
     if isinstance(obj, list):
@@ -43,7 +47,7 @@ async def fact_check(record: str, data: dict) -> tuple[dict, list[dict]]:
         return data, []
     from ..providers.anthropic_provider import get_client
 
-    report = {k: v for k, v in data.items() if k not in ("corrections",)}
+    report = {k: v for k, v in data.items() if k not in ("corrections", "score")}
     try:
         async with get_client().messages.stream(
             model=settings.report_check_model,

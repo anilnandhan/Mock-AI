@@ -62,10 +62,9 @@ def test_no_code_history_before_the_dry_run():
 
 
 def test_debrief_notes_describe_moments_in_words():
-    notes = dict(NOTES, moments=[dict(m, when=w) for m, w in zip(NOTES["moments"], ["Before solving", "Right before coding"])])
-    text = debrief.notes_text(notes, "--- the code when the dry run started ---\nx")
-    assert "- Before solving (strength)" in text and "03:10" not in text
-    assert "check here if they dispute" in text and "the code when the dry run started" in text
+    text = debrief.notes_text(NOTES, "--- the code when the dry run started ---\nx")
+    assert "- Before solving: You asked about empty input" in text and "03:10" not in text
+    assert "How the code changed after they said it was finished" in text and "the code when the dry run started" in text
 
 
 def test_debrief_corrections_reach_the_report(client, monkeypatch):  # noqa: F811

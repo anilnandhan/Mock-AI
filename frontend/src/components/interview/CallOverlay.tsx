@@ -1,20 +1,19 @@
 import { navigate } from '../../App'
-import { REPORTS_ENABLED } from '../../lib/features'
+import BetaFeedbackForm from '../BetaFeedbackForm'
 import type { InterviewCall } from '../../hooks/useInterviewCall'
 import PreCallCheck from '../PreCallCheck'
 
 /**
  * The card over the editor, when there is one: the pre-call check, (re)join, the
- * feedback choice after the goodbye, "End the interview?", or "The interview is over".
+ * feedback choice after the goodbye, "End the interview?", or, once it is over, the report
+ * link (or, in the beta, the feedback form).
  */
-export default function CallOverlay({ call, sessionId, confirmingEnd, onConfirmEnd, onCancelEnd, showChat, onToggleChat }: {
+export default function CallOverlay({ call, sessionId, confirmingEnd, onConfirmEnd, onCancelEnd }: {
   call: InterviewCall
   sessionId: string
   confirmingEnd: boolean
   onConfirmEnd: () => void
   onCancelEnd: () => void
-  showChat: boolean
-  onToggleChat: () => void
 }) {
   const { session, mode, debrief, error, choosing } = call
   if (!session) return null
@@ -74,14 +73,12 @@ export default function CallOverlay({ call, sessionId, confirmingEnd, onConfirmE
           <div className="choice-buttons">
             <button className="primary big" onClick={() => call.chooseFeedback('debrief')} autoFocus>
               Talk it through with Ren
-              <span>Ren drops the interviewer role and talks it through with you as your mentor: how it came across, and what to practise.</span>
+              <span>Ren drops the interviewer role and walks you through it as your mentor: how it went, what went well, what to improve. Ask her anything.</span>
             </button>
-            {REPORTS_ENABLED && (
-              <button className="big" onClick={() => call.chooseFeedback('report')}>
-                Read the report
-                <span>The same feedback in writing, with scores and drills.</span>
-              </button>
-            )}
+            <button className="big" onClick={() => call.chooseFeedback('report')}>
+              Read the report
+              <span>The same feedback in writing, with your score and next steps.</span>
+            </button>
           </div>
         </div>
       </div>
@@ -93,8 +90,10 @@ export default function CallOverlay({ call, sessionId, confirmingEnd, onConfirmE
         <div className="join-card" role="dialog" aria-labelledby="end-title" onClick={(e) => e.stopPropagation()}>
           <h2 id="end-title">End the interview now?</h2>
           <p className="muted">
-            Ren will say goodbye, then you can talk through your feedback with her
-            {REPORTS_ENABLED && ' or read the written report'}. You cannot continue this interview afterwards.
+            {session.feedback_enabled
+              ? 'Ren will say goodbye, then you can talk through your feedback with her or read the written report. '
+              : 'Ren will say goodbye and the call will end. '}
+            You cannot continue this interview afterwards.
           </p>
           <div className="row">
             <button className="danger big" onClick={onConfirmEnd} autoFocus>End interview</button>
@@ -104,22 +103,22 @@ export default function CallOverlay({ call, sessionId, confirmingEnd, onConfirmE
       </div>
     )
   }
+  if (mode === 'ended' && !session.feedback_enabled) {
+    // The beta: no feedback on the interview yet, so ask the tester how it felt with Ren.
+    return (
+      <div className="overlay">
+        <div className="join-card wide">
+          <BetaFeedbackForm sessionId={sessionId} alreadyGiven={session.beta_feedback_given} />
+        </div>
+      </div>
+    )
+  }
   if (mode === 'ended') {
     return (
       <div className="overlay">
         <div className="join-card">
           <h2>The interview is over</h2>
-          {REPORTS_ENABLED ? (
-            <button className="primary big" onClick={() => navigate(`/report/${sessionId}`)}>View my report</button>
-          ) : (
-            <>
-              <p className="muted">Reports are turned off while testing (VITE_ENABLE_REPORTS).</p>
-              <div className="row">
-                <button className="primary big" onClick={() => navigate('/')}>New interview</button>
-                <button className="big" onClick={onToggleChat}>{showChat ? 'Hide transcript' : 'Show transcript'}</button>
-              </div>
-            </>
-          )}
+          <button className="primary big" onClick={() => navigate(`/report/${sessionId}`)}>View my report</button>
         </div>
       </div>
     )

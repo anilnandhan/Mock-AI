@@ -8,21 +8,27 @@ prompt stays within its word budget. Behaviour itself is measured by the simulat
 
 import re
 
+import pytest
+
 from app import principles
 from app.call.turns import THINK
+from app.feedback import ENDED_EARLY, FEEDBACK_SHAPE, FEEDBACK_STYLE, JUDGING_CODE, JUDGING_FOLLOW_UPS, MENTOR_STANCE
+from app.interview.debrief import CLOSED_PROMPT, CORRECTIONS_PROMPT
 from app.interview.prompts import PHASE_GUIDE, PHASES, debrief_guide, interviewer_system_prompt, phase_guide
 from app.interview.tracker import tracker_system_prompt
 from app.interview.turn_context import build_turn_text, debrief_start_text
 from app.models import InterviewSession
 from app.problems import all_problems, get_problem
-from app.report.prompts import FEEDBACK_STYLE, REPORT_AREAS, REPORT_SCHEMA, REPORT_SYSTEM_PROMPT, SCORE_ANCHORS
+from app.prompting import DATA, OUTPUT, PRINCIPLES, Section, build_prompt
+from app.report.prompts import FACT_CHECK_PROMPT, REPORT_AREAS, REPORT_SCHEMA, REPORT_SYSTEM_PROMPT, SCORE_ANCHORS
+from app.report.score import WEIGHTS, overall_score
 from tests.test_api import client, new_session  # noqa: F401  (fixture)
 
 # Word budgets. A fix that would go over one has to make room by tightening something else.
 BUDGET_REN_INSTRUCTIONS = 1400  # Ren's system prompt, without the problem and her notes
 BUDGET_PHASE_GUIDE = 300  # one phase plus the next
-BUDGET_DEBRIEF_GUIDE = 1250  # sent once, when the debrief starts
-BUDGET_REPORT = 1800  # the report's system prompt
+BUDGET_DEBRIEF_GUIDE = 1800  # sent once, when the debrief starts; carries the shared feedback and code rules
+BUDGET_REPORT = 2000  # the report's system prompt
 
 
 def _problem():
@@ -48,11 +54,43 @@ def _words(text: str) -> int:
 def test_each_principle_reaches_every_prompt_that_needs_it():
     ren, tracker = _ren(), tracker_system_prompt(_problem())
     assert principles.HINT in ren and principles.HINT in tracker  # one definition of a hint
-    assert principles.CORRECT in ren and principles.CORRECT in FEEDBACK_STYLE  # any correct approach counts
+    assert principles.CORRECT in ren and principles.CORRECT in JUDGING_CODE  # any correct approach counts
     for text in (principles.ON_THE_RECORD, principles.ONE_THING, principles.INTERVIEWER_CAN_BE_WRONG,
                  principles.SPEECH, principles.NO_TIMES):
         assert text in FEEDBACK_STYLE
-    assert FEEDBACK_STYLE in REPORT_SYSTEM_PROMPT and FEEDBACK_STYLE in debrief_guide()  # report and debrief agree
+
+
+def test_report_and_debrief_share_one_way_of_giving_feedback():
+    """The candidate must never hear one thing from Ren and read another in the report."""
+    for block in (MENTOR_STANCE, FEEDBACK_SHAPE, FEEDBACK_STYLE, JUDGING_CODE, ENDED_EARLY):
+        assert block in REPORT_SYSTEM_PROMPT and block in debrief_guide()
+    assert JUDGING_FOLLOW_UPS in REPORT_SYSTEM_PROMPT  # the debrief checks follow-ups against its notes
+
+
+def test_every_prompt_follows_the_standard_structure():
+    """Role first, then principles, guidance, output and data; the builder refuses any other order."""
+    with pytest.raises(ValueError):
+        build_prompt("role", Section(OUTPUT, "a", "x"), Section(PRINCIPLES, "b", "y"))
+    with pytest.raises(ValueError):
+        build_prompt(" ", Section(DATA, "a", "x"))
+    prompts = {
+        "report": (REPORT_SYSTEM_PROMPT, ["How to give feedback", "Judging the code", "Ratings", "What to write", "The record"]),
+        "debrief": (debrief_guide(), ["Principles", "The conversation", "When they disagree", "How you speak", "Your notes"]),
+        "fact check": (FACT_CHECK_PROMPT, ["What to check", "What to return", "Input"]),
+        "close check": (CLOSED_PROMPT, ["What to answer", "Input"]),
+        "corrections": (CORRECTIONS_PROMPT, ["What to list", "Input"]),
+        "tracker": (tracker_system_prompt(_problem()), ["Phases, in order", "What to report", "Problem"]),
+    }
+    for name, (text, headings) in prompts.items():
+        assert not text.startswith("#"), f"{name} starts with its role"
+        positions = [text.index(f"# {h}") for h in headings]
+        assert positions == sorted(positions), name
+
+
+def test_feedback_is_not_a_hiring_decision():
+    text = (REPORT_SYSTEM_PROMPT + debrief_guide()).lower()
+    assert "verdict" not in REPORT_SCHEMA["properties"] and "never say hire, no hire, pass or fail" in text
+    assert "lean_hire" not in text and "lean hire" not in text
 
 
 def test_hints_count_in_every_phase_including_follow_ups():
@@ -137,13 +175,36 @@ def test_events_carry_their_own_instructions():
     assert "end the interview" in build_turn_text(session, "end_early", "", None)
 
 
-# ---- report: evidence before the verdict, an anchored scale --------------------------------
+# ---- report: evidence before judgement, an anchored scale, a score worked out in code ------
 
 
-def test_report_writes_evidence_before_its_verdict():
+def test_report_writes_evidence_before_judgement():
     order = REPORT_SCHEMA["required"]
-    assert order.index("moments") < order.index("scores") < order.index("verdict")
     assert list(REPORT_SCHEMA["properties"]) == order  # the model writes fields in this order
+    assert order.index("went_well") < order.index("to_improve") < order.index("ratings") < order.index("score_driver")
+    assert order.index("ratings") < order.index("summary")
+    for field in ("went_well", "to_improve"):
+        point = REPORT_SCHEMA["properties"][field]["items"]
+        assert list(point["properties"])[0] == "evidence" and point["required"] == list(point["properties"])
+    assert "stronger" in REPORT_SCHEMA["properties"]["to_improve"]["items"]["properties"]
+    assert "stronger" not in REPORT_SCHEMA["properties"]["went_well"]["items"]["properties"]
+
+
+def test_score_out_of_ten_from_the_ratings():
+    def all_areas(n):
+        return [{"area": a, "score": n, "reason": ""} for a in REPORT_AREAS]
+
+    assert sorted(WEIGHTS) == sorted(REPORT_AREAS) and sum(WEIGHTS.values()) == 100
+    assert overall_score({"code_finished": True, "ratings": all_areas(5)}) == 10
+    assert overall_score({"code_finished": True, "ratings": all_areas(3)}) == 6
+    # areas the interview never reached are left out, not counted as low
+    ratings = all_areas(4)
+    ratings[[r["area"] for r in ratings].index("follow_up")]["score"] = 0
+    assert overall_score({"code_finished": True, "ratings": ratings}) == 8
+    assert overall_score({"code_finished": False, "ratings": all_areas(5)}) is None  # too short to score
+    assert overall_score({"code_finished": True, "ratings": all_areas(0)}) is None
+    mixed = [{"area": "problem_solving", "score": 4, "reason": ""}, {"area": "coding", "score": 3, "reason": ""}]
+    assert overall_score({"code_finished": True, "ratings": mixed}) == 7  # (30*0.8 + 25*0.6) / 55 = 7.09, to the half
 
 
 def test_every_area_has_an_anchored_scale():
@@ -154,8 +215,8 @@ def test_every_area_has_an_anchored_scale():
     assert SCORE_ANCHORS in REPORT_SYSTEM_PROMPT
 
 
-def test_unfinished_code_gets_not_enough():
-    assert "not_enough" in REPORT_SYSTEM_PROMPT and "before they said their code was finished" in REPORT_SYSTEM_PROMPT
+def test_unfinished_code_gets_no_score():
+    assert "code_finished" in REPORT_SYSTEM_PROMPT and "before they said their code was finished" in ENDED_EARLY
 
 
 # ---- word budgets ---------------------------------------------------------------------------
@@ -168,10 +229,6 @@ def test_prompts_stay_within_their_word_budgets():
         assert _words(phase_guide(phase)) <= BUDGET_PHASE_GUIDE, phase
     assert _words(debrief_guide()) <= BUDGET_DEBRIEF_GUIDE
     assert _words(REPORT_SYSTEM_PROMPT) <= BUDGET_REPORT
-
-
-def test_verdict_follows_the_core_scores():
-    assert "2 or lower in any of them means at most lean_no_hire" in REPORT_SYSTEM_PROMPT
 
 
 # ---- follow-ups: chosen from the conversation, the bank is context --------------------------
@@ -191,4 +248,4 @@ def test_follow_ups_follow_the_conversation_not_a_list():
     assert "from where the conversation is" in guide and "no list to cover" in guide
     assert "go harder" in guide and "easier angle" in guide  # difficulty adapts both ways
     assert "why their solution works and one change" in guide  # the light coverage goal
-    assert "follow_up_bank" in REPORT_SYSTEM_PROMPT and "not how many questions they covered" in REPORT_SYSTEM_PROMPT
+    assert "follow-up bank" in REPORT_SYSTEM_PROMPT and "not how many questions they covered" in REPORT_SYSTEM_PROMPT
