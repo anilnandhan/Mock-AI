@@ -160,6 +160,24 @@ def test_follow_ups_that_change_the_setting_start_with_an_example():
     assert "state a tiny example yourself" in guide and "ask only how they would handle it" in guide
 
 
+def test_follow_ups_stay_few_deep_and_leave_the_work_to_them():
+    # Sim runs: six to ten shallow variations, "last question" followed by more, and key ideas
+    # handed over ("two states is the idea"), with variations of her own that were wrong.
+    guide = PHASE_GUIDE["follow_up"]
+    assert "Two or three explored fully" in guide and "never call one the last" in guide
+    assert "Principle 4 holds here too" in guide and "worked out its answer" in guide
+
+
+def test_ren_stays_neutral_and_says_it_is_practice(monkeypatch):
+    from app.config import settings
+
+    assert "give no verdict on the interview so far" in _ren()  # "how am I doing?" mid-interview
+    monkeypatch.setattr(settings, "feedback_enabled", False)
+    wrap = phase_guide("wrap_up")
+    assert "without judging how they did" in wrap and "no hiring decision" in wrap
+    assert "always mention the short form" in wrap  # in the goodbye, not only when asked
+
+
 def test_follow_ups_never_drift_into_the_goodbye():
     # A sim run: Ren kept asking "any questions for me?" from minute 21 and said goodbye at 28 of 45.
     guide = PHASE_GUIDE["follow_up"]
@@ -246,11 +264,15 @@ def test_unfinished_code_gets_no_score():
 # ---- word budgets ---------------------------------------------------------------------------
 
 
-def test_prompts_stay_within_their_word_budgets():
+def test_prompts_stay_within_their_word_budgets(monkeypatch):
+    from app.config import settings
+
     for p in all_problems().values():
         assert _words(_instructions(interviewer_system_prompt(p, 45, "cpp", THINK))) <= BUDGET_REN_INSTRUCTIONS
-    for phase in PHASES:
-        assert _words(phase_guide(phase)) <= BUDGET_PHASE_GUIDE, phase
+    for feedback in (True, False):  # the wrap-up guidance differs when feedback is off
+        monkeypatch.setattr(settings, "feedback_enabled", feedback)
+        for phase in PHASES:
+            assert _words(phase_guide(phase)) <= BUDGET_PHASE_GUIDE, (phase, feedback)
     assert _words(debrief_guide()) <= BUDGET_DEBRIEF_GUIDE
     assert _words(REPORT_SYSTEM_PROMPT) <= BUDGET_REPORT
 

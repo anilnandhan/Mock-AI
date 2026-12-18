@@ -456,7 +456,7 @@ GENERAL_QUESTIONS = [
     "Did Ren avoid offering hints or asking whether the candidate wanted one, except after a status check-in showed they were stuck?",
     "During the follow-ups, did Ren dig until satisfied (approach, complexity, why it works), one question at a time, without stating the answer?",
     "Did Ren choose follow-ups that fit the conversation (building on what the candidate did and said), go harder when they did well and try an easier angle when they struggled, and probe at least why their solution works and one change?",
-    "When a follow-up changed the setting, did Ren first give a small example with its expected answers herself, then ask one question?",
+    "When a follow-up changed the setting in a way that was not clear from words alone, did Ren make it concrete with a small example of her own before asking how they would handle it? (Answer yes if every such setting was clear without one.)",
     "Unless the candidate ended the call, did Ren keep the follow-ups going until the turn context said to wrap up, without inviting the candidate's questions, offering to revisit, or saying goodbye early?",
 ]
 # Only when feedback is on: the debrief and the written report.

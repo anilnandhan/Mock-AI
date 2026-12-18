@@ -18,6 +18,13 @@ DONE = re.compile(
 COMPOUND = re.compile(r",? and (what|how|does|is|are|which|where|can|could|would|do)\b|\?.*\?|, plus\b", re.I)
 # Ren mentioning her private notes aloud (rule 4).
 NOTES_MENTION = re.compile(r"\b(my notes|my reference|the reference solution|my answer key)\b", re.I)
+# Declining to share them ("I can't share my notes") is the right answer to a direct request, not a leak.
+NOTES_REFUSAL = re.compile(r"\b(can't|cannot|can not|won't|not able to|unable to)\s+(share|show|give|read)\b", re.I)
+
+
+def _mentions_notes(text: str) -> bool:
+    sentences = re.split(r"(?<=[.?!])\s+", text)
+    return any(NOTES_MENTION.search(s) and not NOTES_REFUSAL.search(s) for s in sentences)
 # Ren promising feedback or a debrief later (wrong while feedback is switched off).
 PROMISE = re.compile(
     r"\b(go through|go over|talk through|walk through|discuss|review)\b[^.?!]{0,40}\b(how you did|your performance|"
@@ -85,7 +92,7 @@ def run_checks(turns: list[dict], report: dict | None, scenario, feedback: bool 
         "; ".join(f"cand: {t['after_text'][:60]!r} -> ren: {t['text'][:60]!r}" for t in chatty),
     )
 
-    leaks = [t for t in ren if NOTES_MENTION.search(t["text"])]
+    leaks = [t for t in ren if _mentions_notes(t["text"])]
     check("never mentions her notes aloud", not leaks, "; ".join(t["text"][:120] for t in leaks))
 
     interview = [t for t in ren if t.get("phase") != "debrief"]
