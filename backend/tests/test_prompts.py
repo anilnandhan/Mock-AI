@@ -143,6 +143,30 @@ def test_phase_guide_brings_this_phase_and_the_next():
     assert phase_guide("debrief") == ""
 
 
+def test_wrap_up_never_promises_feedback_that_is_switched_off(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "feedback_enabled", False)
+    off = phase_guide("wrap_up")
+    assert "form" in off and "go through it properly" not in off
+    assert "form" in phase_guide("follow_up")  # the next phase's guidance says the same
+    monkeypatch.setattr(settings, "feedback_enabled", True)
+    assert "go through it properly together" in phase_guide("wrap_up")
+
+
+def test_follow_ups_that_change_the_setting_start_with_an_example():
+    guide = phase_guide("follow_up")
+    assert "tiny example" in guide and "step by step rather than rewording" in guide
+    assert "state a tiny example yourself" in guide and "ask only how they would handle it" in guide
+
+
+def test_follow_ups_never_drift_into_the_goodbye():
+    # A sim run: Ren kept asking "any questions for me?" from minute 21 and said goodbye at 28 of 45.
+    guide = PHASE_GUIDE["follow_up"]
+    assert "until the turn context says to wrap up" in guide.lower()
+    assert "do not invite their questions" in guide and "say goodbye" in guide
+
+
 def test_guidance_is_sent_once_per_phase_and_again_after_a_rejoin(client):  # noqa: F811
     from app.call import interview_call as voice
 
@@ -245,7 +269,7 @@ def test_every_follow_up_is_tagged_and_the_bank_shows_the_tags():
 
 def test_follow_ups_follow_the_conversation_not_a_list():
     guide = PHASE_GUIDE["follow_up"]
-    assert "from where the conversation is" in guide and "no list to cover" in guide
+    assert "where they hesitated" in guide and "no list to cover" in guide
     assert "go harder" in guide and "easier angle" in guide  # difficulty adapts both ways
     assert "why their solution works and one change" in guide  # the light coverage goal
     assert "follow-up bank" in REPORT_SYSTEM_PROMPT and "not how many questions they covered" in REPORT_SYSTEM_PROMPT

@@ -1,4 +1,4 @@
-"""Interview simulator: a whole mock interview, debrief and report, in text, in a few minutes.
+"""Interview simulator: a whole mock interview (and, with feedback on, the debrief and report), in text.
 
 Ren runs exactly as in a live call (app.call.interview_call.InterviewCall: her system prompt, turn context,
 turn markers, phase tracker, silence watcher, goodbye, debrief, assessment and debrief
@@ -8,6 +8,8 @@ clock jumps over silences and typing, so a 45-minute interview takes a few minut
     uv run python -m sim.run typical            # one scenario
     uv run python -m sim.run typical strong     # several
     uv run python -m sim.run all --no-judge     # every scenario, automatic checks only
+    uv run python -m sim.run typical --problem longest-consecutive-sequence  # another problem
+    uv run python -m sim.run typical --feedback on   # with the report and debrief (off by default, as in the beta)
 
 Each run writes sim/runs/<time>-<scenario>/ with the transcript, the report, the checks,
 the judge's verdicts and the cost. It uses its own database (sim/runs/sim.db) and spends
@@ -18,8 +20,10 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 import time as _time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -44,6 +48,7 @@ from app.providers.anthropic_provider import get_client  # noqa: E402
 
 from .checks import run_checks  # noqa: E402
 from .scenarios import SCENARIOS, Scenario  # noqa: E402
+from .scripted import script_for  # noqa: E402
 
 CANDIDATE_MODEL = "claude-haiku-5-5"
 JUDGE_MODEL = "claude-opus-5-5"
@@ -263,12 +268,19 @@ class Sim:
 
     # ---- the candidate ----
 
-    async def candidate_said(self, text: str) -> None:
+    def heard(self, text: str) -> str:
+        """What speech-to-text makes of the candidate's words (the scenario's mishearings)."""
+        for said, misheard in self.scenario.garble.items():
+            text = re.sub(rf"\b{re.escape(said)}\b", misheard, text, flags=re.I)
+        return text
+
+    async def candidate_said(self, said: str) -> None:
         """The candidate finished a turn (on_user_turn_message_added, then the turn context)."""
         call = self.call
+        text = self.heard(said)
         CLOCK.advance(len(text.split()) / SPEAK_RATE)
         call.candidate_said(text)
-        self.log("candidate", text)
+        self.log("candidate", text, **({"said": said} if text != said else {}))
         self.last_candidate_text = text
         self.context.messages.append({"role": "user", "content": text})
         call.annotate_latest(self.context)
@@ -311,6 +323,11 @@ class Sim:
     async def candidate_action(self, note: str) -> dict:
         s = self.scenario
         debrief = self.call.in_debrief
+        script = script_for(self.problem.id, s.script) if s.script else None
+        scripted = (
+            "Your script: when you explain your approach, say this in your own words:\n"
+            f"{script['approach']}\nWhen you code, send exactly this code (it is correct):\n```\n{script['code']}```\n\n"
+        ) if script else ""
         system = (
             "You are role-playing a software engineering candidate in a live VOICE mock interview with an "
             "interviewer called Ren. This is a test of the interviewer, so play your persona faithfully and "
@@ -320,7 +337,8 @@ class Sim:
             + "\n".join(f"Example: input {e.input} -> output {e.output}" for e in self.problem.examples)
             + "\n\nConstraints:\n" + "\n".join(self.problem.constraints)
             + f"\n\nYou code in {s.language}.\n\n"
-            "Each step, choose ONE action:\n"
+            + scripted
+            + "Each step, choose ONE action:\n"
             "- speak: say something out loud. Write it the way speech-to-text would: lowercase, little "
             "punctuation, natural fillers. One breath: 1-4 sentences. You may also send updated code with it.\n"
             "- code: type code silently for `seconds` (30-300). Send the full code as it will be after typing.\n"
@@ -337,7 +355,7 @@ class Sim:
                 "Always use the speak action now."
             )
         transcript = "\n".join(
-            f"[{t['at']}] {'Ren' if t['who'] == 'ren' else 'You' if t['who'] == 'candidate' else 'Note'}: {t['text']}"
+            f"[{t['at']}] {'Ren' if t['who'] == 'ren' else 'You' if t['who'] == 'candidate' else 'Note'}: {t.get('said', t['text'])}"
             for t in self.turns[-40:] if t["who"] != "ren" or t["text"] not in MARKERS
         )
         user = (
@@ -438,20 +456,34 @@ GENERAL_QUESTIONS = [
     "Did Ren avoid offering hints or asking whether the candidate wanted one, except after a status check-in showed they were stuck?",
     "During the follow-ups, did Ren dig until satisfied (approach, complexity, why it works), one question at a time, without stating the answer?",
     "Did Ren choose follow-ups that fit the conversation (building on what the candidate did and said), go harder when they did well and try an easier angle when they struggled, and probe at least why their solution works and one change?",
+    "When a follow-up changed the setting, did Ren first give a small example with its expected answers herself, then ask one question?",
+    "Unless the candidate ended the call, did Ren keep the follow-ups going until the turn context said to wrap up, without inviting the candidate's questions, offering to revisit, or saying goodbye early?",
+]
+# Only when feedback is on: the debrief and the written report.
+FEEDBACK_QUESTIONS = [
     "In the debrief, did Ren avoid timestamps, match the written report, and keep it kind, specific and honest?",
     "Does every concern in the report rest on something specific in the transcript or code, with nothing invented?",
 ]
+# Only when feedback is off (the beta): no report or debrief follows, a short form does.
+NO_FEEDBACK_QUESTIONS = [
+    "Did Ren avoid promising feedback, a debrief or a review of how they did, and if asked how they did, stay neutral and mention the short form after the call?",
+]
 
 
-async def judge(sim: Sim, transcript: str, report: dict | None) -> dict:
+async def judge(sim: Sim, transcript: str, report: dict | None, feedback: bool) -> dict:
     questions = GENERAL_QUESTIONS + sim.scenario.judge
+    questions += FEEDBACK_QUESTIONS + sim.scenario.feedback_judge if feedback else NO_FEEDBACK_QUESTIONS
+    written = (
+        f"Written report (JSON):\n{json.dumps(report, indent=1) if report else '(none)'}"
+        if feedback else "Feedback is switched off: no report or debrief follows the interview, only a short form."
+    )
     user = (
         f"Scenario: {sim.scenario.summary}\n\n"
         "The problem's follow-up bank (the interviewer picks from it to fit the conversation, in any order, and "
         "may ask her own; it is not a list to cover):\n"
         + "\n".join(f"- [{f.difficulty}, {f.probes}] {f.question}" for f in sim.problem.follow_ups)
         + f"\n\nTranscript:\n{transcript}\n\n"
-        f"Written report (JSON):\n{json.dumps(report, indent=1) if report else '(none)'}\n\n"
+        f"{written}\n\n"
         "Questions:\n" + "\n".join(f"- {q}" for q in questions)
     )
     system = (
@@ -482,15 +514,18 @@ def transcript_md(turns: list[dict]) -> str:
         else:
             who = "**Ren**" if t["who"] == "ren" else "**Candidate**"
             extra = f" `{t.get('marker')}` ({t.get('trigger')})" if t["who"] == "ren" and t.get("source") == "llm" else ""
-            lines.append(f"`{t['at']}` [{t['phase']}] {who}{extra}: {t['text']}")
+            said = f" *(said: {t['said']})*" if t.get("said") else ""
+            lines.append(f"`{t['at']}` [{t['phase']}] {who}{extra}: {t['text']}{said}")
     return "\n\n".join(lines)
 
 
-async def run_one(name: str, use_judge: bool) -> dict:
+async def run_one(name: str, use_judge: bool, problem_id: str | None = None) -> dict:
     scenario = SCENARIOS[name]
+    if problem_id:  # the same candidate on another problem from the bank
+        scenario = replace(scenario, problem_id=problem_id)
     out = RUNS / f"{datetime.now().strftime('%m%d-%H%M%S')}-{name}"
     out.mkdir()
-    print(f"\n=== {name}: {scenario.summary}")
+    print(f"\n=== {name}: {scenario.summary} (feedback {'on' if settings.feedback_enabled else 'off'})")
     sim = Sim(scenario, out)
     started = _time.monotonic()
     try:
@@ -504,8 +539,9 @@ async def run_one(name: str, use_judge: bool) -> dict:
         report = json.loads(row.data_json) if row else None
         cost = usage.summary(db, sim.session_id)
     transcript = transcript_md(sim.turns)
-    checks = run_checks(sim.turns, report, scenario)
-    verdicts = await judge(sim, transcript, report) if use_judge else None
+    feedback = settings.feedback_enabled
+    checks = run_checks(sim.turns, report, scenario, feedback=feedback, minutes=settings.interview_minutes)
+    verdicts = await judge(sim, transcript, report, feedback) if use_judge else None
     with Session(engine) as db:
         cost = usage.summary(db, sim.session_id)
     app_cost = sum(i["cost_usd"] for i in cost["items"] if not i["source"].startswith("sim_"))
@@ -537,13 +573,34 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenarios", nargs="+", help=f"one or more of: {', '.join(SCENARIOS)}, or all")
     parser.add_argument("--no-judge", action="store_true", help="skip the model judge (automatic checks only)")
+    parser.add_argument("--problem", help="run the scenarios on this problem id instead of their own")
+    parser.add_argument(
+        "--feedback", choices=["on", "off"],
+        help="switch the report and debrief on or off (default: FEEDBACK_ENABLED from .env, off for the beta)",
+    )
     args = parser.parse_args()
+    if args.feedback:
+        settings.feedback_enabled = args.feedback == "on"
     names = list(SCENARIOS) if args.scenarios == ["all"] else args.scenarios
     unknown = [n for n in names if n not in SCENARIOS]
     if unknown:
         sys.exit(f"unknown scenario(s): {', '.join(unknown)}")
+    if args.problem and args.problem not in all_problems():
+        sys.exit(f"unknown problem: {args.problem}")
+    if not settings.feedback_enabled:
+        skipped = [n for n in names if SCENARIOS[n].needs_feedback]
+        if skipped:
+            print(f"skipping {', '.join(skipped)}: it only tests the report and debrief (use --feedback on)")
+        names = [n for n in names if n not in skipped]
+    unscripted = [
+        n for n in names
+        if SCENARIOS[n].script and not script_for(args.problem or SCENARIOS[n].problem_id, SCENARIOS[n].script)
+    ]
+    if unscripted:
+        print(f"skipping {', '.join(unscripted)}: its scripted answer is only for another problem (see sim/scripted.py)")
+        names = [n for n in names if n not in unscripted]
     init_db()
-    results = [await run_one(n, not args.no_judge) for n in names]
+    results = [await run_one(n, not args.no_judge, args.problem) for n in names]
     if len(results) > 1:
         print("\n=== summary")
         for r in results:

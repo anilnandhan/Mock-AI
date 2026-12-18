@@ -171,7 +171,8 @@ def test_ren_thinks_only_where_she_judges():
 
 
 
-def test_a_reply_without_a_marker_is_still_spoken():
+def test_a_reply_without_a_marker_is_spoken_once():
+    """Pipecat speaks a reply that forgot its marker; ReplyLogger must not speak it a second time."""
     import asyncio
     from types import SimpleNamespace
 
@@ -180,8 +181,8 @@ def test_a_reply_without_a_marker_is_still_spoken():
 
     from app.call.processors import ReplyLogger
 
-    def pushed(marker, talking=False):
-        logger = ReplyLogger(SimpleNamespace(sid="t", candidate_talking=talking, bot_speaking=False))
+    def pushed(marker):
+        logger = ReplyLogger(SimpleNamespace(sid="t", candidate_talking=False, bot_speaking=False))
         out = []
 
         async def push(frame, direction=FrameDirection.DOWNSTREAM):
@@ -190,13 +191,11 @@ def test_a_reply_without_a_marker_is_still_spoken():
         logger.push_frame = push
         frame = LLMMarkerResponseFrame(raw="I won't confirm it. Try two, four, one?", marker=marker, kind=None)
         asyncio.run(logger.process_frame(frame, FrameDirection.DOWNSTREAM))
-        return [f.text for f in out if isinstance(f, TTSSpeakFrame)]
+        return out, frame
 
-    assert pushed(None) == ["I won't confirm it. Try two, four, one?"]
-    assert pushed("[ok]") == []
-    assert pushed(None, talking=True) == []
-
-
+    for marker in (None, "[ok]"):
+        out, frame = pushed(marker)
+        assert out == [frame] and not any(isinstance(f, TTSSpeakFrame) for f in out)
 
 
 def test_debrief_corrections_retry_a_dropped_connection(monkeypatch):

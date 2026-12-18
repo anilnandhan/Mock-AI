@@ -7,12 +7,14 @@ and the report set, so the code making a model call doesn't need to pass it alon
 Prices change: update PRICES and STT_PRICE_PER_HOUR (config) when they do.
 """
 
+import asyncio
 import logging
 from contextvars import ContextVar
 from typing import Any
 
 from sqlmodel import Session, select
 
+from . import clock
 from .config import settings
 from . import db as database
 from .models import UsageRecord, utcnow
@@ -44,6 +46,9 @@ SOURCES = {
 }
 
 _unpriced: set[str] = set()
+
+# How often a running call saves its speech-to-text time (SttMeter).
+STT_SAVE_SECONDS = 60.0
 
 
 def _price(model: str) -> tuple[float, float, float, float] | None:
@@ -105,23 +110,49 @@ def record_message(source: str, message: Any, session_id: str | None = None) -> 
     record_tokens(source, model, session_id=session_id, **counts)
 
 
-def record_stt(session_id: str, seconds: float) -> None:
+def record_stt(session_id: str, seconds: float, new_connection: bool = True) -> None:
     """Speech-to-text is billed by how long the connection stays open."""
     try:
         cost = seconds / 3600 * settings.stt_price_per_hour
-        _add(session_id, "stt", settings.stt_provider, cost, 0, 0, 0, 0, seconds)
+        _add(session_id, "stt", settings.stt_provider, cost, 0, 0, 0, 0, seconds, calls=int(new_connection))
     except Exception:  # noqa: BLE001
         log.exception("could not record speech-to-text usage")
 
 
-def _add(session_id, source, model, cost, input_tokens, cache_write, cache_read, output_tokens, seconds) -> None:
+class SttMeter:
+    """One call's speech-to-text time, saved every minute while the call runs.
+
+    Saving only when the call closed lost the whole call's time if the server stopped
+    mid-call, and the monthly spend cap reads these numbers. Now a stop loses at most a minute.
+    """
+
+    def __init__(self, session_id: str):
+        self.session_id = session_id
+        self._since = clock.monotonic()
+        self._saved_once = False
+
+    def save(self) -> None:
+        """Record the time since the last save. Counts as one connection, however often it saves."""
+        now = clock.monotonic()
+        seconds, self._since = now - self._since, now
+        if seconds > 0:
+            record_stt(self.session_id, seconds, new_connection=not self._saved_once)
+            self._saved_once = True
+
+    async def save_every_minute(self) -> None:
+        while True:
+            await asyncio.sleep(STT_SAVE_SECONDS)
+            self.save()
+
+
+def _add(session_id, source, model, cost, input_tokens, cache_write, cache_read, output_tokens, seconds, calls=1) -> None:
     with Session(database.engine) as db:
         row = db.exec(
             select(UsageRecord).where(
                 UsageRecord.session_id == session_id, UsageRecord.source == source, UsageRecord.model == model
             )
         ).first() or UsageRecord(session_id=session_id, source=source, model=model)
-        row.calls += 1
+        row.calls += calls
         row.input_tokens += input_tokens
         row.cache_write_tokens += cache_write
         row.cache_read_tokens += cache_read

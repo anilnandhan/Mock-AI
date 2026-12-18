@@ -15,6 +15,7 @@ for how prompts are changed.
 """
 
 from .. import principles
+from ..config import settings
 from ..problems import LANGUAGES, Problem
 from ..prompting import DATA, GUIDANCE, OUTPUT, PRINCIPLES, Section, build_prompt
 from ..feedback import ENDED_EARLY, FEEDBACK_SHAPE, FEEDBACK_STYLE, JUDGING_CODE, MENTOR_STANCE
@@ -158,30 +159,40 @@ PHASE_GUIDE = {
     "code": "They write the code. Follow \"While they write in the editor\".",
     "dry_run": (
         "When they say the code is done, first trace it silently on the tricky inputs in your notes. Then ask them to "
-        "walk through it on one input: one their code gets wrong if it has a bug, otherwise a tricky one. They trace "
-        "it, saying the variables' values. If a bug shows, let them find and fix it; if they miss it, "
-        "point to the line to look at again, without naming the bug. When the code is correct on two inputs, "
-        "move on."
+        "trace it aloud, saying the variables' values, on one input: one their code gets wrong if it has a bug, "
+        "otherwise a tricky one. If a bug shows, let them find and fix it; if they miss it, point to the line to "
+        "recheck, without naming the bug. When the code is correct on two inputs, move on."
     ),
     "follow_up": (
-        "Choose each follow-up from where the conversation is: build on what their solution does, what they said "
-        "and where they hesitated; follow-ups are discussed, not coded. Your notes have a tagged bank: use a "
-        "follow-up from it when one fits, since its answer is checked; ask your own only when none fits and you are "
-        "sure of its answer. There is no order and no list to cover. Start at the problem's level; go harder if they "
-        "handle it well, and try an easier angle if they struggle. Across the phase, probe at least why their "
-        "solution works and one change (a constraint or a generalisation). Accept any correct answer with the same "
-        "complexity: a checked answer is one correct answer. Dig until they have given the "
-        "approach in their own words, its time and space complexity, and why it works (a plain convincing argument, "
-        "not a proof), then say so briefly and move on. If their idea is wrong, give a small input that breaks it. "
-        "Help follows the hint rules. After about five minutes with no progress on one, move on without giving the "
-        "answer; the turn context says when to wrap up."
+        "Build each follow-up on their solution and where they hesitated; there is no list to cover, and follow-ups "
+        "are discussed, not coded. Prefer your notes' tagged bank; ask your own only when none fits and you are sure "
+        "of its answer. Start at the problem's level; go harder if they do well, try an easier angle if they "
+        "struggle. Across the phase, probe at least why their solution works and one change. When a follow-up "
+        "changes the setting (a stream, sorted input), first state a tiny example yourself: three or four inputs "
+        "and the answer after each. Then ask only how they would handle it. If they ask you to repeat or seem lost, "
+        "walk through that example step by step rather than rewording. Accept any correct answer with the same "
+        "complexity. Dig until they give the approach, its time and space complexity, and a convincing reason it "
+        "works. If their idea is wrong, give a small input that breaks it. Help follows the hint rules. After about "
+        "five minutes stuck on one, move on without giving the answer. Until the turn context says to wrap up, do "
+        "not invite their questions, offer to revisit anything, or say goodbye."
     ),
-    "wrap_up": (
-        "Thank them, ask whether they have any questions for you, answer briefly, and close the interview. If they "
-        "ask how they did, stay neutral: say kindly that you will go through it properly together right after the "
-        "interview."
-    ),
+    "wrap_up": "Thank them, ask whether they have any questions for you, answer briefly, and close the interview.",
 }
+
+# What Ren says if they ask how they did, by whether feedback follows the interview
+# (settings.feedback_enabled; off for the beta, where a form about the call follows instead).
+HOW_DID_I_DO = {
+    True: "If they ask how they did, stay neutral: say kindly that you will go through it properly together right "
+    "after the interview.",
+    False: "If they ask how they did, stay neutral: say kindly that this practice version does not give feedback on "
+    "the interview yet, and that a short form right after the call asks how the interview felt to them.",
+}
+
+
+def _guide(phase: str) -> str:
+    if phase == "wrap_up":
+        return f"{PHASE_GUIDE[phase]} {HOW_DID_I_DO[settings.feedback_enabled]}"
+    return PHASE_GUIDE[phase]
 
 
 def phase_guide(phase: str) -> str:
@@ -193,11 +204,11 @@ def phase_guide(phase: str) -> str:
     # things it asks you to collect are a list, which must still be asked for one per turn.
     lines = [
         "Ask for one thing per turn (principle 3), and leave the work to them (principle 4).",
-        f"{phase}: {PHASE_GUIDE[phase]}",
+        f"{phase}: {_guide(phase)}",
     ]
     if i + 1 < len(PHASES):
         nxt = PHASES[i + 1]
-        lines.append(f"next, {nxt}: {PHASE_GUIDE[nxt]}")
+        lines.append(f"next, {nxt}: {_guide(nxt)}")
     return "\n".join(lines)
 
 
