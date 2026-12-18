@@ -26,6 +26,37 @@ class InterviewSession(SQLModel, table=True):
     pending_tool_use_ids: str = "[]"
     # The last code snapshot sent to the AI, to avoid resending unchanged code.
     last_code_sent: str | None = None
+    # Who it belongs to (User.id). None for interviews from before sign-in: only admins can open those.
+    user_id: str | None = Field(default=None, index=True)
+    # When it was created (started_at moves to when the call starts). None for older interviews.
+    created_at: datetime | None = Field(default_factory=utcnow)
+
+
+class User(SQLModel, table=True):
+    """Someone who has signed in with Google (through Firebase)."""
+
+    id: str = Field(primary_key=True)  # the Firebase uid
+    email: str = Field(index=True)  # lower case, verified by Google
+    name: str = ""
+    first_seen_at: datetime = Field(default_factory=utcnow)
+    last_seen_at: datetime = Field(default_factory=utcnow)
+
+
+class Invite(SQLModel, table=True):
+    """An email allowed into the beta."""
+
+    email: str = Field(primary_key=True)  # lower case
+    added_by: str = ""  # the admin's email, or "cli"
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AccessRequest(SQLModel, table=True):
+    """Someone who signed in but isn't invited yet; the admin page lists them to approve."""
+
+    email: str = Field(primary_key=True)  # lower case
+    name: str = ""
+    first_at: datetime = Field(default_factory=utcnow)
+    last_at: datetime = Field(default_factory=utcnow)
 
 
 class Message(SQLModel, table=True):

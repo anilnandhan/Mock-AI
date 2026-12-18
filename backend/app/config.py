@@ -83,5 +83,27 @@ class Settings(BaseSettings):
     tts_model_dir: Path = BASE_DIR / "models"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    # ---- sign-in and limits (docs/BETA_LAUNCH_PLAN.md, stage A) ----
+    # The Firebase project whose sign-in tokens are accepted. Empty: sign-in isn't set up, and
+    # every private route answers 503 rather than letting anyone in.
+    firebase_project_id: str | None = None
+    # Comma-separated emails that are admins: always allowed in, no daily limit, the admin page.
+    admin_emails: str = ""
+    # "invite": only invited emails can use the app (others become access requests). "open": anyone signed in.
+    signup_mode: Literal["invite", "open"] = "invite"
+    # Mocks one person can start per day, counted from midnight in this time zone. Admins: no limit.
+    daily_mock_limit: int = 3
+    limit_timezone: str = "Asia/Kolkata"
+    # AI cost (all testers together) per calendar month after which new mocks are refused.
+    monthly_spend_cap_usd: float = 100.0
+    # Counted against the cap for each call still running, whose cost isn't all recorded yet.
+    running_call_reserve_usd: float = 1.5
+    # An unfinished interview started within this many minutes is the one the candidate is sent back to.
+    resume_window_minutes: int = 120
+
+    @property
+    def admins(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
+
 
 settings = Settings()

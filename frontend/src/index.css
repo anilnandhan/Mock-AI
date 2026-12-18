@@ -246,3 +246,12 @@ button.hangup:hover:not(:disabled) { background: #e85050; border-color: #e85050;
 .beta-form textarea { resize: vertical; font: inherit; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 .join-card:has(.beta-form) { max-height: calc(100% - 24px); overflow-y: auto; }
 .center-page .beta-form { width: 100%; max-width: 460px; text-align: left; }
+
+/* Account bar and admin page */
+.account-bar { display: flex; justify-content: flex-end; align-items: center; gap: 14px; font-size: 13px; width: 100%; max-width: 820px; margin: 0 auto 8px; }
+.center-page .account-bar { position: absolute; top: 16px; right: 16px; width: auto; }
+.mocks-left { font-size: 13px; }
+.admin-section { margin: 24px 0; display: grid; gap: 8px; }
+.admin-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; flex-wrap: wrap; }
+.admin-add { display: flex; gap: 8px; margin-bottom: 4px; }
+.admin-add input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; }

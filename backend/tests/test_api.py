@@ -9,6 +9,7 @@ from app import db as db_module
 from app import main, tts
 from app.problems import load_problems
 from app.config import settings
+from tests.auth_helpers import headers, use_test_keys
 
 
 @pytest.fixture
@@ -25,7 +26,9 @@ def client(monkeypatch):
             yield s
 
     main.app.dependency_overrides[db_module.get_db] = override_db
+    use_test_keys(monkeypatch)
     with TestClient(main.app) as c:
+        c.headers.update(headers())  # signed in as the admin unless a test says otherwise
         yield c
     main.app.dependency_overrides.clear()
 
