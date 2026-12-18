@@ -9,7 +9,6 @@ from pipecat.frames.frames import (
     LLMContextFrame,
     LLMMarkerResponseFrame,
     MetricsFrame,
-    TTSSpeakFrame,
 )
 from pipecat.metrics.metrics import LLMUsageMetricsData
 from pipecat.observers.base_observer import BaseObserver, FramePushed
@@ -38,14 +37,10 @@ class ReplyLogger(FrameProcessor):
         await super().process_frame(frame, direction)
         if isinstance(frame, LLMMarkerResponseFrame):
             log.info("[%s] reply marker=%s raw=%r", self._call.sid, frame.marker, frame.raw[:200])
-            text = frame.raw.strip()
-            if frame.marker is None and text and not self._call.candidate_talking:
-                # Ren forgot the marker. Pipecat holds text back until it sees one, so
-                # this reply would never be heard: speak it as a finished reply instead.
-                log.warning("[%s] reply had no turn marker; speaking it anyway", self._call.sid)
-                await self.push_frame(frame, direction)
-                await self.push_frame(TTSSpeakFrame(text=text), FrameDirection.DOWNSTREAM)
-                return
+            if frame.marker is None and frame.raw.strip():
+                # Ren forgot the marker. Pipecat (1.17+) speaks the held-back text itself, so
+                # this only logs it: speaking it here too made Ren say the reply twice.
+                log.warning("[%s] reply had no turn marker (Pipecat speaks it anyway)", self._call.sid)
         elif isinstance(frame, InterruptionFrame) and self._call.bot_speaking:
             log.info("[%s] interrupted (the candidate talked over Ren)", self._call.sid)
         await self.push_frame(frame, direction)

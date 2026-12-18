@@ -3,9 +3,10 @@
 import json
 import logging
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from .. import tts
+from ..auth import Caller, signed_in
 from ..config import settings
 from ..problems import all_problems
 from ..readiness import call_problem
@@ -42,8 +43,8 @@ def list_problems():
 
 
 @router.post("/api/client-log", status_code=204)
-def client_log_route(body: ClientLogIn):
-    """Browser-side events (mic, speech, turn-taking), written to the same log file."""
+def client_log_route(body: ClientLogIn, _: Caller = Depends(signed_in)):
+    """Browser-side events (mic, speech, turn-taking), written to the same log file (signed in only)."""
     sid = (body.session_id or "-")[:8]
     for e in body.entries[:200]:
         level = {"error": logging.ERROR, "warn": logging.WARNING, "debug": logging.DEBUG}.get(e.level, logging.INFO)

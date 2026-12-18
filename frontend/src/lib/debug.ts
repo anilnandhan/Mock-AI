@@ -4,6 +4,8 @@
  * in backend/logs/mock_ai.log next to the server's own log for the same turn.
  */
 
+import { authHeaders } from './auth'
+
 type Level = 'debug' | 'info' | 'warn' | 'error'
 type Entry = { t: string; level: Level; msg: string; data?: Record<string, unknown> }
 
@@ -36,15 +38,20 @@ export function flush() {
   timer = null
   if (!queue.length) return
   const body = JSON.stringify({ session_id: sessionId, entries: queue.splice(0, 200) })
-  // keepalive lets the last batch survive a page close.
-  fetch('/api/client-log', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body,
-    keepalive: true,
-  }).catch(() => {
-    /* logging must never break the interview */
-  })
+  // keepalive lets the last batch survive a page close. Signed out, nothing is sent.
+  authHeaders()
+    .then((auth) => {
+      if (!auth.Authorization) return
+      return fetch('/api/client-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...auth },
+        body,
+        keepalive: true,
+      })
+    })
+    .catch(() => {
+      /* logging must never break the interview */
+    })
 }
 
 if (typeof window !== 'undefined') {

@@ -13,6 +13,7 @@ dependencies = [
     "kokoro-onnx>=0.6.1",
     "pipecat-ai[assemblyai,deepgram,groq,kokoro,silero,webrtc]==1.17.0",
     "pydantic-settings>=2.16.3",
+    "pyjwt[crypto]>=2.10",
     "sqlmodel>=0.0.50",
     "uvicorn[standard]>=0.54.0",
 ]

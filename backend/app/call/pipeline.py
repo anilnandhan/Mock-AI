@@ -25,7 +25,7 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.turns.user_turn_strategies import MergeMode, UserTurnStrategiesParams
 from pipecat.workers.runner import WorkerRunner
 
-from .. import clock, usage
+from .. import usage
 from ..config import settings
 from ..interview.prompts import interviewer_system_prompt
 from ..interview.reasoning import interviewer_model, ren_reasoning
@@ -71,7 +71,7 @@ async def run(call: InterviewCall) -> None:
             aggregators.user(),  # 3. gather words into a turn; decide when it is done
             TurnContextAdder(call),  # 4. add time, phase, hints and code to the turn
             llm,  # 5. Ren writes her reply
-            ReplyLogger(call),  # 6. log the turn marker; speak replies that forgot one
+            ReplyLogger(call),  # 6. log the turn marker and interruptions
             make_tts(),  # 7. text -> Ren's voice
             transport.output(),  # 8. audio to the browser
             aggregators.assistant(),  # 9. save what Ren said into the conversation
@@ -127,7 +127,8 @@ async def run(call: InterviewCall) -> None:
         await call.client_message(msg.type, msg.data if isinstance(msg.data, dict) else {})
 
     watcher = asyncio.create_task(call.watch(), name=f"watch-{call.sid}")
-    stt_opened = clock.monotonic()  # speech-to-text is billed for as long as its connection is open
+    stt = usage.SttMeter(call.session_id)  # speech-to-text is billed for as long as its connection is open
+    stt_saver = asyncio.create_task(stt.save_every_minute(), name=f"stt-{call.sid}")
     try:
         runner = WorkerRunner(handle_sigint=False)
         await runner.add_workers(task)
@@ -137,6 +138,7 @@ async def run(call: InterviewCall) -> None:
     finally:
         call.closed()
         watcher.cancel()
-        usage.record_stt(call.session_id, clock.monotonic() - stt_opened)
+        stt_saver.cancel()
+        stt.save()
         usage.log_summary(call.session_id, "for the call")
         log.info("[%s] call closed", call.sid)

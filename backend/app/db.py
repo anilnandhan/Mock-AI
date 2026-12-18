@@ -16,7 +16,13 @@ def init_db() -> None:
 
 
 # Columns added after the first release, so older databases get them too.
-_NEW_COLUMNS = {"interviewsession": {"language": "VARCHAR NOT NULL DEFAULT 'cpp'"}}
+_NEW_COLUMNS = {
+    "interviewsession": {
+        "language": "VARCHAR NOT NULL DEFAULT 'cpp'",
+        "user_id": "VARCHAR",
+        "created_at": "DATETIME",
+    },
+}
 
 
 def _add_missing_columns() -> None:

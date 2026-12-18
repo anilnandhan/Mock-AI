@@ -72,3 +72,36 @@ def test_rens_replies_are_counted_once_and_split_interview_from_debrief(client):
     items = {i["source"]: i for i in client.get(f"/api/sessions/{sid}/cost").json()["items"]}
     assert items["interviewer"]["calls"] == 1 and items["interviewer"]["cache_read_tokens"] == 6000
     assert items["debrief"]["calls"] == 1
+
+
+def test_speech_to_text_time_is_saved_as_the_call_runs(client, monkeypatch):  # noqa: F811
+    """A server stop mid-call must not lose the call's speech-to-text time (the spend cap reads it)."""
+    sid = client.post("/api/sessions", json={"problem_id": "best-time-to-buy-sell-stock"}).json()["id"]
+    monkeypatch.setattr(settings, "stt_price_per_hour", 0.45)
+    now = [1000.0]
+    monkeypatch.setattr(usage.clock, "monotonic", lambda: now[0])
+
+    meter = usage.SttMeter(sid)
+    for _ in range(3):  # three minutes, saved each minute
+        now[0] += 60
+        meter.save()
+    meter.save()  # the call closes with nothing new: no change
+
+    stt = {i["source"]: i for i in client.get(f"/api/sessions/{sid}/cost").json()["items"]}["stt"]
+    assert stt["seconds"] == pytest.approx(180) and stt["calls"] == 1
+    assert stt["cost_usd"] == pytest.approx(180 / 3600 * 0.45)
+
+
+def test_the_meter_saves_every_minute_while_running(monkeypatch):
+    saves = []
+    meter = usage.SttMeter("s")
+    monkeypatch.setattr(meter, "save", lambda: saves.append(1))
+    monkeypatch.setattr(usage, "STT_SAVE_SECONDS", 0.01)
+
+    async def run_briefly():
+        task = asyncio.create_task(meter.save_every_minute())
+        await asyncio.sleep(0.05)
+        task.cancel()
+
+    asyncio.run(run_briefly())
+    assert len(saves) >= 2

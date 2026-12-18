@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import tts
-from .api import call, sessions, system
+from .api import account, call, sessions, system
 from .config import settings
 from .db import init_db
 from .logging_setup import setup_logging
@@ -31,5 +31,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for area in (system, sessions, call):
+for area in (system, account, sessions, call):
     app.include_router(area.router)

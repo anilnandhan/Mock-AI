@@ -1,3 +1,5 @@
+import { authHeaders } from './auth'
+
 /** Languages a candidate can interview in (ids match the editor's language modes). */
 export const LANGUAGES = { cpp: 'C++', java: 'Java', python: 'Python' } as const
 export type Language = keyof typeof LANGUAGES
@@ -79,43 +81,84 @@ export type ReportData = {
   corrections?: { point: string; correction: string }[]
 }
 
+/** The signed-in user, from the backend (which decides who is invited). */
+export type Me = {
+  email: string
+  name: string
+  access: 'admin' | 'invited' | 'waiting'
+  daily_limit: number | null // null: no limit (admins)
+  mocks_today: number
+  unfinished_session_id: string | null // an interview to go back to
+  paused: boolean // the monthly spend cap is reached
+}
+
+export type InviteRow = { email: string; name: string; added_by: string; at: string; signed_in: boolean; mocks: number }
+export type AccessRequestRow = { email: string; name: string; first_at: string; last_at: string }
+export type Invites = { invited: InviteRow[]; requests: AccessRequestRow[]; admins: string[]; signup_mode: string }
+
+/** A failed request: the HTTP status, the server's message, and (for 409) the interview in progress. */
+export class ApiError extends Error {
+  status: number
+  sessionId: string | null
+
+  constructor(status: number, message: string, sessionId: string | null = null) {
+    super(message)
+    this.status = status
+    this.sessionId = sessionId
+  }
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let detail = `${res.status} ${res.statusText}`
+    let message = `${res.status} ${res.statusText}`
+    let sessionId: string | null = null
     try {
       const body = await res.json()
-      if (body?.detail) detail = String(body.detail)
+      const detail = body?.detail
+      if (typeof detail === 'string') message = detail
+      else if (detail?.message) {
+        message = String(detail.message)
+        sessionId = detail.session_id ?? null
+      }
     } catch {
       /* not JSON */
     }
-    throw new Error(detail)
+    throw new ApiError(res.status, message, sessionId)
   }
+  if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
+
+/** fetch() with the sign-in token added. */
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(await authHeaders()), ...init.headers }
+  return fetch(path, { ...init, headers })
+}
+
+const post = (path: string, body?: unknown) =>
+  call(path, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
 
 export const api = {
   problems: () => fetch('/api/problems').then((r) => json<ProblemSummary[]>(r)),
 
-  createSession: (problemId: string, language: Language) =>
-    fetch('/api/sessions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ problem_id: problemId, language }),
-    }).then((r) => json<SessionData>(r)),
+  me: () => call('/api/me').then((r) => json<Me>(r)),
 
-  session: (id: string) => fetch(`/api/sessions/${id}`).then((r) => json<SessionData>(r)),
+  createSession: (problemId: string, language: Language) =>
+    post('/api/sessions', { problem_id: problemId, language }).then((r) => json<SessionData>(r)),
+
+  session: (id: string) => call(`/api/sessions/${id}`).then((r) => json<SessionData>(r)),
 
   betaFeedback: (id: string, form: BetaFeedback) =>
-    fetch(`/api/sessions/${id}/beta-feedback`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
-    }).then((r) => {
-      if (!r.ok) return json<never>(r)
-    }),
+    post(`/api/sessions/${id}/beta-feedback`, form).then((r) => json<void>(r)),
 
-  report: (id: string) =>
-    fetch(`/api/sessions/${id}/report`, { method: 'POST' }).then((r) => json<ReportData>(r)),
+  report: (id: string) => post(`/api/sessions/${id}/report`).then((r) => json<ReportData>(r)),
+
+  invites: () => call('/api/admin/invites').then((r) => json<Invites>(r)),
+  invite: (email: string) => post('/api/admin/invites', { email }).then((r) => json<void>(r)),
+  uninvite: (email: string) =>
+    call(`/api/admin/invites/${encodeURIComponent(email)}`, { method: 'DELETE' }).then((r) => json<void>(r)),
+  dismissRequest: (email: string) =>
+    call(`/api/admin/requests/${encodeURIComponent(email)}`, { method: 'DELETE' }).then((r) => json<void>(r)),
 }
 
 /** Where the browser sends its WebRTC offer to join this interview's live call. */

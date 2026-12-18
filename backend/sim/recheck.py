@@ -26,7 +26,8 @@ def recheck(out: Path) -> None:
         return
     turns = json.loads((out / "turns.json").read_text())
     report = json.loads((out / "report.json").read_text()) if (out / "report.json").exists() else None
-    checks = run_checks(turns, report, scenario)
+    feedback = report is not None or any(t.get("phase") == "debrief" for t in turns)  # was it switched on
+    checks = run_checks(turns, report, scenario, feedback=feedback)
     (out / "checks.json").write_text(json.dumps(checks, indent=1))
     print(f"\n--- {out.name}")
     for c in checks:

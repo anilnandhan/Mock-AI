@@ -48,6 +48,9 @@ from .services import llm_reasoning_settings
 
 log = logging.getLogger("app.voice")
 
+# Minutes past the interview's time limit after which the call is ended even without Ren's goodbye.
+HARD_STOP_MINUTES = 15
+
 
 class InterviewCall:
     def __init__(self, session_id: str, problem: Problem, connection: SmallWebRTCConnection):
@@ -501,6 +504,12 @@ class InterviewCall:
         with self.record.open() as db:
             session = self.record.session(db)
             elapsed, phase = elapsed_seconds(session), session.phase
+        if self.time_up_sent and elapsed >= (settings.interview_minutes + HARD_STOP_MINUTES) * 60:
+            # Ren should have said goodbye after "time's up"; if she somehow hasn't, end the call
+            # anyway so one call can't keep running up cost.
+            log.warning("[%s] still open %d minutes after time's up; ending the call", self.sid, HARD_STOP_MINUTES)
+            await self._finish()
+            return
         if not self.time_up_sent and elapsed >= settings.interview_minutes * 60:
             self.time_up_sent = True
             await self.send_event("time_up")

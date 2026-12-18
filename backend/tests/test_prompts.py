@@ -143,6 +143,48 @@ def test_phase_guide_brings_this_phase_and_the_next():
     assert phase_guide("debrief") == ""
 
 
+def test_wrap_up_never_promises_feedback_that_is_switched_off(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "feedback_enabled", False)
+    off = phase_guide("wrap_up")
+    assert "form" in off and "go through it properly" not in off
+    assert "form" in phase_guide("follow_up")  # the next phase's guidance says the same
+    monkeypatch.setattr(settings, "feedback_enabled", True)
+    assert "go through it properly together" in phase_guide("wrap_up")
+
+
+def test_follow_ups_that_change_the_setting_start_with_an_example():
+    guide = phase_guide("follow_up")
+    assert "tiny example" in guide and "step by step rather than rewording" in guide
+    assert "state a tiny example yourself" in guide and "ask only how they would handle it" in guide
+
+
+def test_follow_ups_stay_few_deep_and_leave_the_work_to_them():
+    # Sim runs: six to ten shallow variations, "last question" followed by more, and key ideas
+    # handed over ("two states is the idea"), with variations of her own that were wrong.
+    guide = PHASE_GUIDE["follow_up"]
+    assert "Two or three explored fully" in guide and "never call one the last" in guide
+    assert "Principle 4 holds here too" in guide and "worked out its answer" in guide
+
+
+def test_ren_stays_neutral_and_says_it_is_practice(monkeypatch):
+    from app.config import settings
+
+    assert "give no verdict on the interview so far" in _ren()  # "how am I doing?" mid-interview
+    monkeypatch.setattr(settings, "feedback_enabled", False)
+    wrap = phase_guide("wrap_up")
+    assert "without judging how they did" in wrap and "no hiring decision" in wrap
+    assert "always mention the short form" in wrap  # in the goodbye, not only when asked
+
+
+def test_follow_ups_never_drift_into_the_goodbye():
+    # A sim run: Ren kept asking "any questions for me?" from minute 21 and said goodbye at 28 of 45.
+    guide = PHASE_GUIDE["follow_up"]
+    assert "until the turn context says to wrap up" in guide.lower()
+    assert "do not invite their questions" in guide and "say goodbye" in guide
+
+
 def test_guidance_is_sent_once_per_phase_and_again_after_a_rejoin(client):  # noqa: F811
     from app.call import interview_call as voice
 
@@ -222,11 +264,15 @@ def test_unfinished_code_gets_no_score():
 # ---- word budgets ---------------------------------------------------------------------------
 
 
-def test_prompts_stay_within_their_word_budgets():
+def test_prompts_stay_within_their_word_budgets(monkeypatch):
+    from app.config import settings
+
     for p in all_problems().values():
         assert _words(_instructions(interviewer_system_prompt(p, 45, "cpp", THINK))) <= BUDGET_REN_INSTRUCTIONS
-    for phase in PHASES:
-        assert _words(phase_guide(phase)) <= BUDGET_PHASE_GUIDE, phase
+    for feedback in (True, False):  # the wrap-up guidance differs when feedback is off
+        monkeypatch.setattr(settings, "feedback_enabled", feedback)
+        for phase in PHASES:
+            assert _words(phase_guide(phase)) <= BUDGET_PHASE_GUIDE, (phase, feedback)
     assert _words(debrief_guide()) <= BUDGET_DEBRIEF_GUIDE
     assert _words(REPORT_SYSTEM_PROMPT) <= BUDGET_REPORT
 
@@ -245,7 +291,7 @@ def test_every_follow_up_is_tagged_and_the_bank_shows_the_tags():
 
 def test_follow_ups_follow_the_conversation_not_a_list():
     guide = PHASE_GUIDE["follow_up"]
-    assert "from where the conversation is" in guide and "no list to cover" in guide
+    assert "where they hesitated" in guide and "no list to cover" in guide
     assert "go harder" in guide and "easier angle" in guide  # difficulty adapts both ways
     assert "why their solution works and one change" in guide  # the light coverage goal
     assert "follow-up bank" in REPORT_SYSTEM_PROMPT and "not how many questions they covered" in REPORT_SYSTEM_PROMPT

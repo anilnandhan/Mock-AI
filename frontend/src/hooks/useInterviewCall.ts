@@ -2,6 +2,7 @@ import { PipecatClient, type BotOutputData, type TranscriptData } from '@pipecat
 import { SmallWebRTCTransport } from '@pipecat-ai/small-webrtc-transport'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { navigate } from '../App'
+import { authHeaders } from '../lib/auth'
 import { api, callEndpoint, callProblem, type CallState, type SessionData } from '../lib/api'
 import { dlog, setDebugSession } from '../lib/debug'
 import { spokenSoFar, upsertLast, type ChatMessage } from '../lib/transcript'
@@ -224,7 +225,9 @@ export function useInterviewCall(sessionId: string) {
     })
     client.current = pc
     try {
-      await pc.connect({ webrtcRequestParams: { endpoint: callEndpoint(sessionId) } })
+      // The sign-in token goes with the offer and every ICE update (the backend checks both).
+      const headers = new Headers(await authHeaders())
+      await pc.connect({ webrtcRequestParams: { endpoint: callEndpoint(sessionId), headers } })
       setMicOn(pc.isMicEnabled)
     } catch (e) {
       dlog('call: could not join', { message: String(e) }, 'error')
